@@ -49,4 +49,17 @@ describe("NativeTrainingVideo", () => {
     fireEvent.click(screen.getByLabelText("Próxima etapa"))
     expect(screen.getAllByText("Desça com controle e mantenha os pés apoiados.").length).toBeGreaterThan(0)
   })
+
+  it("offers a clearly labeled Portuguese YouTube search for mapped exercises", () => {
+    render(<NativeTrainingVideo exercise={{ ...base, video: null }} />)
+    expect(screen.getByRole("link", { name: "Buscar tutorial no YouTube" })).toHaveAttribute(
+      "href",
+      "https://www.youtube.com/results?search_query=como+usar+leg+press+corretamente",
+    )
+  })
+
+  it("does not offer an external tutorial search for an unmapped exercise", () => {
+    render(<NativeTrainingVideo exercise={{ ...base, name: "Exercício sem referência", video: null }} />)
+    expect(screen.queryByRole("link", { name: "Buscar tutorial no YouTube" })).not.toBeInTheDocument()
+  })
 })
