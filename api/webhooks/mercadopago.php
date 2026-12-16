@@ -96,6 +96,12 @@ function mercadopago_preapproval_id(array $payment): ?string {
     return null;
 }
 
+function mercadopago_status_event_id(string $resourceType, string $resourceId, string $status): string {
+    $eventId = 'mp:' . $resourceType . ':' . $resourceId . ':' . strtolower($status);
+    if (strlen($eventId) <= 96) return $eventId;
+    return 'mp:' . $resourceType . ':' . hash('sha256', $resourceId . ':' . strtolower($status));
+}
+
 /** @param array<string,mixed> $resource */
 function mercadopago_resource_is_trusted(array $resource, bool $requireLiveMode = true): bool {
     $environment = defined('MERCADOPAGO_ENVIRONMENT')
@@ -139,8 +145,22 @@ try {
             exit;
         }
         $providerStatus = strtolower((string)($preapproval['status'] ?? 'unknown'));
-        subscription_record_provider_status(get_db(), (string)($preapproval['id'] ?? $dataId), $providerStatus);
-        echo json_encode(['ok' => true, 'processed' => false]);
+        $preapprovalId = (string)($preapproval['id'] ?? $dataId);
+        $externalReference = isset($preapproval['external_reference']) ? (string)$preapproval['external_reference'] : null;
+        if ($externalReference === '') $externalReference = null;
+        $result = subscription_reconcile_provider_event(
+            get_db(),
+            mercadopago_status_event_id('preapproval', $preapprovalId, $providerStatus),
+            $preapprovalId,
+            null,
+            $externalReference,
+            $providerStatus
+        );
+        echo json_encode([
+            'ok' => true,
+            'processed' => $result['status'] === 'processed',
+            'duplicate' => $result['status'] === 'duplicate',
+        ]);
         exit;
     }
 
@@ -181,8 +201,20 @@ try {
     if ($externalId === '') $externalId = null;
     if ($externalReference === '') $externalReference = null;
     if ($paymentStatus !== 'approved') {
-        if ($externalId !== null) subscription_record_provider_status(get_db(), $externalId, $paymentStatus ?: 'unknown');
-        echo json_encode(['ok' => true, 'processed' => false]);
+        $status = $paymentStatus ?: 'unknown';
+        $result = subscription_reconcile_provider_event(
+            get_db(),
+            mercadopago_status_event_id('payment', $paymentId, $status),
+            $externalId,
+            $paymentId,
+            $externalReference,
+            $status
+        );
+        echo json_encode([
+            'ok' => true,
+            'processed' => $result['status'] === 'processed',
+            'duplicate' => $result['status'] === 'duplicate',
+        ]);
         exit;
     }
 

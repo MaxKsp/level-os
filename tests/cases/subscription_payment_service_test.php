@@ -154,4 +154,64 @@ return function (): void {
     test_assert_true(subscription_record_provider_status($db, 'preapproval-cancelled', 'cancelled'), 'Provider status should update the matching mandate.');
     test_assert_same('cancelled', $db->query("SELECT status FROM subscription_payments WHERE external_id = 'preapproval-cancelled'")->fetchColumn(), 'A cancelled pending mandate should become terminal without granting access.');
     test_assert_same(0, (int)$db->query('SELECT COUNT(*) FROM subscriptions WHERE user_id = 9')->fetchColumn(), 'Provider mandate status alone must never promote a plan.');
+
+    $db->exec("INSERT INTO subscriptions (user_id, plan, status, current_period_end) VALUES
+        (20, 'individual', 'active', '2030-01-01 00:00:00'),
+        (21, 'individual', 'active', '2030-01-01 00:00:00'),
+        (22, 'individual', 'active', '2030-01-01 00:00:00'),
+        (23, 'individual', 'active', '2030-01-01 00:00:00'),
+        (24, 'individual', 'active', '2030-01-01 00:00:00'),
+        (25, 'individual', 'active', '2030-01-01 00:00:00')");
+    $insertPayment->execute([20, 'card', 'preapproval-entitlement-cancel', 'levelos-entitlement-cancel', 'individual', 1990]);
+    $insertPayment->execute([21, 'card', 'preapproval-entitlement-delinquent', 'levelos-entitlement-delinquent', 'individual', 1990]);
+    $insertPayment->execute([22, 'pix', 'payment-entitlement-refund', 'levelos-entitlement-refund', 'individual', 1990]);
+    $insertPayment->execute([23, 'card', 'preapproval-entitlement-chargeback', 'levelos-entitlement-chargeback', 'individual', 1990]);
+    $insertPayment->execute([24, 'card', 'preapproval-entitlement-isolated', 'levelos-entitlement-isolated', 'individual', 1990]);
+    foreach ([20, 21, 22, 23, 24] as $userId) {
+        $db->prepare("UPDATE subscription_payments SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE user_id = ?")->execute([$userId]);
+    }
+    $insertPayment->execute([25, 'card', 'preapproval-pending-rejected', 'levelos-pending-rejected', 'individual', 1990]);
+
+    $revocations = [
+        [20, 'mp:preapproval:cancel-20:cancelled', 'preapproval-entitlement-cancel', null, 'levelos-entitlement-cancel', 'cancelled', 'canceled'],
+        [21, 'mp:payment:charge-21:rejected', 'preapproval-entitlement-delinquent', 'charge-21', 'levelos-entitlement-delinquent', 'rejected', 'past_due'],
+        [22, 'mp:payment:pix-22:refunded', null, 'payment-entitlement-refund', 'levelos-entitlement-refund', 'refunded', 'canceled'],
+        [23, 'mp:payment:charge-23:charged_back', 'preapproval-entitlement-chargeback', 'charge-23', 'levelos-entitlement-chargeback', 'charged_back', 'canceled'],
+    ];
+    foreach ($revocations as [$userId, $eventId, $preapprovalId, $paymentId, $externalReference, $providerStatus, $expectedStatus]) {
+        $result = subscription_reconcile_provider_event($db, $eventId, $preapprovalId, $paymentId, $externalReference, $providerStatus);
+        test_assert_same('processed', $result['status'], 'Recognized provider revocation should be processed: ' . $providerStatus);
+        test_assert_same(true, $result['entitlement_changed'], 'Paid access must be revoked/reduced for ' . $providerStatus);
+        test_assert_same($expectedStatus, $db->query('SELECT status FROM subscriptions WHERE user_id = ' . $userId)->fetchColumn(), 'The matching user entitlement should be downgraded for ' . $providerStatus);
+        $auditCount = (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type = 'subscription.entitlement_reconciled'")->fetchColumn();
+        $duplicate = subscription_reconcile_provider_event($db, $eventId, $preapprovalId, $paymentId, $externalReference, $providerStatus);
+        test_assert_same('duplicate', $duplicate['status'], 'The same provider revocation event must be idempotent: ' . $providerStatus);
+        test_assert_same($auditCount, (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type = 'subscription.entitlement_reconciled'")->fetchColumn(), 'Retry must not duplicate audit for ' . $providerStatus);
+    }
+    test_assert_same(4, (int)$db->query("SELECT COUNT(*) FROM subscription_events WHERE event LIKE 'entitlement_%'")->fetchColumn(), 'Each distinct revocation should have one subscription event.');
+    test_assert_same(4, (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type = 'subscription.entitlement_reconciled'")->fetchColumn(), 'Each first-time reconciliation should have an audit record.');
+    test_assert_same('active', $db->query('SELECT status FROM subscriptions WHERE user_id = 24')->fetchColumn(), 'An event for another user must not revoke this user.');
+
+    $pendingFailure = subscription_reconcile_provider_event(
+        $db,
+        'mp:payment:pending-25:rejected',
+        'preapproval-pending-rejected',
+        'pending-25',
+        'levelos-pending-rejected',
+        'rejected'
+    );
+    test_assert_same(false, $pendingFailure['entitlement_changed'], 'A failed unpaid checkout must not revoke another active entitlement.');
+    test_assert_same('active', $db->query('SELECT status FROM subscriptions WHERE user_id = 25')->fetchColumn(), 'A pending checkout failure must not downgrade the active plan.');
+
+    $mismatchedOwner = subscription_reconcile_provider_event(
+        $db,
+        'mp:payment:cross-owner:refunded',
+        'preapproval-entitlement-isolated',
+        'cross-owner-payment',
+        'levelos-entitlement-refund',
+        'refunded'
+    );
+    test_assert_same('not_found', $mismatchedOwner['status'], 'Conflicting provider identifiers must not resolve to another user.');
+    test_assert_same('active', $db->query('SELECT status FROM subscriptions WHERE user_id = 24')->fetchColumn(), 'A mismatched cross-user event must not change its mapped user.');
+    test_assert_same('canceled', $db->query('SELECT status FROM subscriptions WHERE user_id = 22')->fetchColumn(), 'A conflicting event must not affect the referenced user either.');
 };
