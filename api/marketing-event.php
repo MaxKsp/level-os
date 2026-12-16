@@ -20,7 +20,13 @@ if ($site !== '' && !in_array($site, ['same-origin', 'same-site'], true)) {
     exit;
 }
 
-$body = json_decode((string)file_get_contents('php://input'), true);
+$raw = file_get_contents('php://input', false, null, 0, 4097);
+if (!is_string($raw) || strlen($raw) > 4096) {
+    http_response_code(413);
+    echo json_encode(['ok' => false]);
+    exit;
+}
+$body = json_decode($raw, true);
 $allowed = ['cta_click', 'signup_started'];
 $event = is_array($body) ? (string)($body['event'] ?? '') : '';
 $path = is_array($body) ? (string)($body['path'] ?? '/') : '/';

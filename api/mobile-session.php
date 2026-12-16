@@ -87,7 +87,13 @@ if ($method === 'DELETE') {
     exit;
 }
 
-$requestPayload = json_decode((string)file_get_contents('php://input'), true);
+$raw = file_get_contents('php://input', false, null, 0, 65537);
+if (!is_string($raw) || strlen($raw) > 65536) {
+    http_response_code(413);
+    echo json_encode(['error' => 'payload_too_large']);
+    exit;
+}
+$requestPayload = json_decode($raw, true);
 $localPassword = is_array($requestPayload)
     ? (string)($requestPayload['local_password'] ?? '')
     : '';
