@@ -138,6 +138,27 @@ return [
         ],
     ],
 
+    'email_delivery_outbox' => [
+        'columns' => [
+            'id' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => false],
+            'user_id' => ['type' => 'int', 'unsigned' => true, 'nullable' => false],
+            'event_type' => ['type' => 'varchar', 'length' => 32, 'nullable' => false],
+            'recipient_email' => ['type' => 'varchar', 'length' => 254, 'nullable' => false],
+            'token_hash' => ['type' => 'char', 'length' => 64, 'nullable' => false],
+            'token_ciphertext' => ['type' => 'varchar', 'length' => 512, 'nullable' => false],
+            'expires_at' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => false],
+            'created_at' => ['type' => 'timestamp', 'nullable' => false],
+        ],
+        'primary_key' => ['id'],
+        'indexes' => [
+            ['name' => 'uq_email_delivery_user_event', 'columns' => ['user_id', 'event_type'], 'unique' => true],
+            ['name' => 'idx_email_delivery_expiry', 'columns' => ['expires_at'], 'unique' => false],
+        ],
+        'foreign_keys' => [
+            ['column' => 'user_id', 'ref_table' => 'users', 'ref_column' => 'id', 'on_delete' => 'CASCADE'],
+        ],
+    ],
+
     'mobile_sessions' => [
         'columns' => [
             'id' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => false],

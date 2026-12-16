@@ -158,19 +158,29 @@ return static function (): void {
     test_assert_true($invalidRecipientCaught, 'Header injection in recipients must be rejected.');
 
     $providerFailureCaught = false;
+    $providerSecret = bin2hex(random_bytes(32));
+    $errorLog = tempnam(sys_get_temp_dir(), 'levelos-resend-');
+    test_assert_true(is_string($errorLog), 'The test must create a temporary error log.');
+    $previousErrorLog = ini_get('error_log');
+    ini_set('error_log', $errorLog);
     $failedMailer = new ResendMailer(
         're_test_abcdefghijklmnopqrstuvwxyz',
         'notifications@example.com',
         'Level OS',
         '',
-        static fn(): array => ['status' => 429, 'body' => '{"message":"rate limited"}'],
+        static fn(): array => ['status' => 429, 'body' => json_encode(['message' => $providerSecret])],
     );
     try {
         $failedMailer->send('max@example.com', 'Subject', 'Text', '<p>Text</p>', 'event-test:12345678');
     } catch (EmailDeliveryException $e) {
         $providerFailureCaught = $e->getMessage() === 'E-mail provider unavailable.';
+    } finally {
+        ini_set('error_log', is_string($previousErrorLog) ? $previousErrorLog : '');
     }
+    $providerLog = (string)file_get_contents($errorLog);
+    unlink($errorLog);
     test_assert_true($providerFailureCaught, 'Provider errors must fail closed with a safe message.');
+    test_assert_true(!str_contains($providerLog, $providerSecret), 'Provider response bodies must never leak into PHP logs.');
 
     foreach (['auth.php', 'register.php', 'cron-notify.php'] as $path) {
         $source = (string)file_get_contents($root . '/' . $path);

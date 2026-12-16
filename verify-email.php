@@ -28,6 +28,8 @@ if ($token !== '') {
                 if ($ok) {
                     $cleanup = $db->prepare('DELETE FROM kv_store WHERE user_id = ? AND data_key = ?');
                     $cleanup->execute([$user['id'], '_email_verify_expires_at']);
+                    $pendingEmail = $db->prepare('DELETE FROM email_delivery_outbox WHERE user_id = ? AND event_type = ?');
+                    $pendingEmail->execute([$user['id'], 'verification']);
                 }
                 $db->commit();
             } catch (Throwable $e) {

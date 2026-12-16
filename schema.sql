@@ -79,6 +79,21 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Reenvio duravel de links apos falha do provedor (ver migration 2026-12-16).
+CREATE TABLE IF NOT EXISTS email_delivery_outbox (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  event_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  recipient_email VARCHAR(254) NOT NULL,
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  token_ciphertext VARCHAR(512) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  expires_at BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE INDEX uq_email_delivery_user_event (user_id, event_type),
+  INDEX idx_email_delivery_expiry (expires_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Rate limiting geral por endpoint (ver migrations/2026-07-06-rate-limit.sql)
 CREATE TABLE IF NOT EXISTS rate_hits (
   bucket VARCHAR(48) NOT NULL,

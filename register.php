@@ -54,14 +54,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $hash = password_hash($password, PASSWORD_DEFAULT);
                 $token = bin2hex(random_bytes(32));
                 $tokenHash = hash('sha256', $token);
+                $userId = 0;
+                $outbox = null;
                 try {
                     $db->beginTransaction();
                     $stmt = $db->prepare('INSERT INTO users (username, password_hash, email, email_verify_token) VALUES (?, ?, ?, ?)');
                     $stmt->execute([$username, $hash, $email, $tokenHash]);
                     $userId = (int)$db->lastInsertId();
+                    $verifyExpiresAt = time() + 172800;
                     $verifyExpiry = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
                         ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
-                    $verifyExpiry->execute([$userId, '_email_verify_expires_at', json_encode(time() + 172800)]);
+                    $verifyExpiry->execute([$userId, '_email_verify_expires_at', json_encode($verifyExpiresAt)]);
+                    $outbox = email_outbox($db);
+                    $outbox->enqueue($userId, 'verification', $email, $token, $verifyExpiresAt);
                     $subscription = $db->prepare("INSERT INTO subscriptions (user_id, plan, status, current_period_end, trial_ends_at) VALUES (?, 'free', 'active', NULL, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 30 DAY))");
                     $subscription->execute([$userId]);
                     $db->commit();
@@ -80,13 +85,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $baseUrl = $userId > 0 ? trusted_app_base_url() : null;
-                if ($userId > 0 && $baseUrl !== null) {
-                    $verifyUrl = $baseUrl . '/verify-email.php?token=' . rawurlencode($token);
-                    $verificationDelivered = send_transactional_email(
-                        $email,
-                        email_template_verification($verifyUrl),
-                        email_idempotency_key('email-verification', $userId . ':' . hash('sha256', $token)),
-                    );
+                if ($userId > 0 && $outbox instanceof EmailOutbox && $baseUrl !== null) {
+                    $delivery = $outbox->deliverPending(1, $userId, 'verification');
+                    $verificationDelivered = $delivery['sent'] === 1;
                     if (!$verificationDelivered) {
                         error_log('Verification e-mail delivery failed for user ' . $userId . '.');
                     }
