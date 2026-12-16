@@ -217,7 +217,7 @@ function subscription_reconcile_provider_event(
     $reconciliation = match ($status) {
         'cancelled', 'canceled' => ['event' => 'entitlement_cancelled', 'subscription_status' => 'canceled'],
         'rejected' => ['event' => 'entitlement_past_due', 'subscription_status' => 'past_due'],
-        'refunded' => ['event' => 'entitlement_refunded', 'subscription_status' => 'canceled'],
+        'refunded', 'partially_refunded' => ['event' => 'entitlement_refunded', 'subscription_status' => 'canceled'],
         'charged_back', 'in_mediation' => ['event' => 'entitlement_chargeback', 'subscription_status' => 'canceled'],
         default => null,
     };
@@ -300,7 +300,7 @@ function subscription_reconcile_provider_event(
         $db->prepare(
             "UPDATE subscription_payments
              SET provider_status = ?,
-                 status = CASE WHEN status = 'pending' AND ? IN ('cancelled', 'canceled', 'rejected', 'refunded', 'charged_back', 'in_mediation') THEN 'cancelled' ELSE status END,
+                 status = CASE WHEN status = 'pending' AND ? IN ('cancelled', 'canceled', 'rejected', 'refunded', 'partially_refunded', 'charged_back', 'in_mediation') THEN 'cancelled' ELSE status END,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = ?"
         )->execute([$providerStatus, $status, (int)$mapping['id']]);

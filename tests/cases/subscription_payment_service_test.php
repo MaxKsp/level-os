@@ -161,7 +161,8 @@ return function (): void {
         (22, 'individual', 'active', '2030-01-01 00:00:00'),
         (23, 'individual', 'active', '2030-01-01 00:00:00'),
         (24, 'individual', 'active', '2030-01-01 00:00:00'),
-        (25, 'individual', 'active', '2030-01-01 00:00:00')");
+        (25, 'individual', 'active', '2030-01-01 00:00:00'),
+        (26, 'individual', 'active', '2030-01-01 00:00:00')");
     $insertPayment->execute([20, 'card', 'preapproval-entitlement-cancel', 'levelos-entitlement-cancel', 'individual', 1990]);
     $insertPayment->execute([21, 'card', 'preapproval-entitlement-delinquent', 'levelos-entitlement-delinquent', 'individual', 1990]);
     $insertPayment->execute([22, 'pix', 'payment-entitlement-refund', 'levelos-entitlement-refund', 'individual', 1990]);
@@ -171,6 +172,8 @@ return function (): void {
         $db->prepare("UPDATE subscription_payments SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE user_id = ?")->execute([$userId]);
     }
     $insertPayment->execute([25, 'card', 'preapproval-pending-rejected', 'levelos-pending-rejected', 'individual', 1990]);
+    $insertPayment->execute([26, 'pix', 'payment-partial-refund', 'levelos-partial-refund', 'individual', 1990]);
+    $db->exec("UPDATE subscription_payments SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE user_id = 26");
 
     $revocations = [
         [20, 'mp:preapproval:cancel-20:cancelled', 'preapproval-entitlement-cancel', null, 'levelos-entitlement-cancel', 'cancelled', 'canceled'],
@@ -202,6 +205,17 @@ return function (): void {
     );
     test_assert_same(false, $pendingFailure['entitlement_changed'], 'A failed unpaid checkout must not revoke another active entitlement.');
     test_assert_same('active', $db->query('SELECT status FROM subscriptions WHERE user_id = 25')->fetchColumn(), 'A pending checkout failure must not downgrade the active plan.');
+
+    $partialRefund = subscription_reconcile_provider_event(
+        $db,
+        'mp:payment:partial-26:partially_refunded',
+        null,
+        'payment-partial-refund',
+        'levelos-partial-refund',
+        'partially_refunded'
+    );
+    test_assert_same('processed', $partialRefund['status'], 'An approved payment with partial-refund status detail should reconcile as a refund.');
+    test_assert_same('canceled', $db->query('SELECT status FROM subscriptions WHERE user_id = 26')->fetchColumn(), 'Partial refunds must revoke the affected paid entitlement.');
 
     $mismatchedOwner = subscription_reconcile_provider_event(
         $db,

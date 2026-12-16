@@ -218,6 +218,23 @@ try {
         exit;
     }
 
+    if (strtolower((string)($payment['status_detail'] ?? '')) === 'partially_refunded') {
+        $result = subscription_reconcile_provider_event(
+            get_db(),
+            mercadopago_status_event_id('payment', $paymentId, 'partially_refunded'),
+            $externalId,
+            $paymentId,
+            $externalReference,
+            'partially_refunded'
+        );
+        echo json_encode([
+            'ok' => true,
+            'processed' => $result['status'] === 'processed',
+            'duplicate' => $result['status'] === 'duplicate',
+        ]);
+        exit;
+    }
+
     $currency = strtoupper((string)($payment['currency_id'] ?? ''));
     $amountCents = mercadopago_amount_cents($payment['transaction_amount'] ?? null);
     $paymentMethod = mercadopago_payment_method($payment);
