@@ -1,3 +1,4 @@
+-- levelos:migration
 CREATE TABLE IF NOT EXISTS marketing_events_daily (
   event_date DATE NOT NULL,
   event_name VARCHAR(32) NOT NULL,

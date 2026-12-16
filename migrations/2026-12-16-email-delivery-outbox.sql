@@ -1,3 +1,4 @@
+-- levelos:migration
 -- Pendências de e-mail de verificação e recuperação, com token cifrado.
 -- A chave fica somente no ambiente do servidor; nunca armazene tokens em claro.
 CREATE TABLE IF NOT EXISTS email_delivery_outbox (

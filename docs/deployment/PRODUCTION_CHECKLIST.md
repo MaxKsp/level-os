@@ -39,9 +39,10 @@ informe no campo `ref` o commit ou tag anterior.
 - migrations ensaiadas em copia do banco e aplicadas em ordem
 - `schema.sql` e contrato de schema conferidos
 - plano de rollback registrado antes de migrations destrutivas
-- aplicar `2026-08-09-assistant-quality.sql`, `2026-08-22-web-vitals.sql` e
-  `2026-08-22-marketing-events.sql` com o comando CLI allowlisted:
-  `php scripts/apply-migration.php NOME_DO_ARQUIVO`
+- revisar migrations gerenciadas com `php scripts/migrate.php --dry-run` e
+  aplicá-las com `php scripts/migrate.php`; apenas arquivos `.sql` cuja primeira
+  linha seja `-- levelos:migration` entram no ledger. Migrations históricas sem
+  a marca permanecem manuais até serem revisadas.
 
 ## Integracoes
 

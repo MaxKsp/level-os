@@ -153,6 +153,16 @@ CREATE TABLE IF NOT EXISTS audit_events (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  migration VARCHAR(191) NOT NULL PRIMARY KEY,
+  checksum CHAR(64) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  started_at DATETIME NOT NULL,
+  applied_at DATETIME NULL,
+  execution_ms INT UNSIGNED NULL,
+  error_class VARCHAR(64) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Assinatura (ver migrations/2026-07-06-subscriptions.sql)
 CREATE TABLE IF NOT EXISTS subscriptions (
   user_id INT UNSIGNED NOT NULL PRIMARY KEY,
