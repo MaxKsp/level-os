@@ -20,7 +20,7 @@ declare(strict_types=1);
  * diretamente na funcao, sem passar por auth.php/db.php.
  */
 
-/** @return array{status:int, body:string, contentType:string} */
+/** @return array{status:int, body:string, contentType:string, allow:string} */
 function fapi_run_isolated_request(string $repoRoot, string $path, string $method, string $body, array $headers): array {
     $port = 9200 + random_int(0, 5000);
     // O formato em array evita um shell intermediário. Além de eliminar
@@ -59,7 +59,7 @@ function fapi_wait_ready(string $url, int $attempts = 40): void {
     throw new RuntimeException('Built-in PHP server did not become ready for the adapter smoke test.');
 }
 
-/** @return array{status:int, body:string, contentType:string} */
+/** @return array{status:int, body:string, contentType:string, allow:string} */
 function fapi_http_call(string $url, string $method, string $body, array $headers): array {
     $headers[] = 'Content-Type: application/json';
     $ctx = stream_context_create(['http' => [
@@ -72,12 +72,15 @@ function fapi_http_call(string $url, string $method, string $body, array $header
     $responseBody = file_get_contents($url, false, $ctx);
     $status = 0;
     $contentType = '';
+    $allow = '';
     foreach ($http_response_header ?? [] as $line) {
         if (preg_match('#^HTTP/\S+\s+(\d+)#', $line, $m)) {
             $status = (int)$m[1];
         } elseif (stripos($line, 'Content-Type:') === 0) {
             $contentType = trim(substr($line, strlen('Content-Type:')));
+        } elseif (stripos($line, 'Allow:') === 0) {
+            $allow = trim(substr($line, strlen('Allow:')));
         }
     }
-    return ['status' => $status, 'body' => (string)$responseBody, 'contentType' => $contentType];
+    return ['status' => $status, 'body' => (string)$responseBody, 'contentType' => $contentType, 'allow' => $allow];
 }

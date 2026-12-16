@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../../app/Shared/ApiMethod.php';
+api_require_method(['POST']);
 
 require_once dirname(__DIR__, 2) . '/auth.php';
 require_once dirname(__DIR__, 2) . '/app/Modules/Subscription/MercadoPagoClient.php';
