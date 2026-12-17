@@ -38,6 +38,23 @@ return static function (): void {
     test_assert_same(413, data_kv_write_status($db, 7, 'over-byte-limit', $newValue), 'A write exceeding 2 MiB must be rejected with 413.');
     test_assert_same($beforeRejectedWrite, $countRows(), 'A rejected byte-limit write must not persist a row.');
 
+    test_assert_true(function_exists('data_kv_payload_status'), 'Backup validation must reuse the shared KV aggregate limits.');
+    test_assert_same(200, data_kv_payload_status([str_repeat('x', DATA_KV_MAX_BYTES)]), 'A restored KV payload at exactly 2 MiB must be allowed.');
+    test_assert_same(413, data_kv_payload_status([str_repeat('x', DATA_KV_MAX_BYTES), 'x']), 'A restored KV payload above 2 MiB must be rejected.');
+    test_assert_same(413, data_kv_payload_status(array_fill(0, DATA_KV_MAX_KEYS + 1, 'x')), 'A restored payload above 500 KV keys must be rejected.');
+
+    $import = (string)file_get_contents(test_repo_root() . '/api/import.php');
+    $aggregateCheck = strpos($import, 'data_kv_payload_status(');
+    $transaction = strpos($import, '$db->beginTransaction();');
+    $deleteExisting = strpos($import, '$deleteKv->execute([$uid]);');
+    test_assert_true(
+        $aggregateCheck !== false && $transaction !== false && $deleteExisting !== false
+            && $aggregateCheck < $transaction && $transaction < $deleteExisting
+            && str_contains($import, '!isset(FINANCE_SETS[$key])')
+            && str_contains($import, "['error' => 'backup_data_too_large']"),
+        'Import must reject an oversized public KV aggregate before the restore transaction deletes existing data.'
+    );
+
     $endpoint = (string)file_get_contents(test_repo_root() . '/api/data.php');
     $limitCheck = strpos($endpoint, 'data_kv_write_status(');
     $rejectResponse = strpos($endpoint, "http_response_code(413)", $limitCheck === false ? 0 : $limitCheck);

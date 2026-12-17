@@ -4,6 +4,20 @@ declare(strict_types=1);
 const DATA_KV_MAX_KEYS = 500;
 const DATA_KV_MAX_BYTES = 2 * 1024 * 1024;
 
+/** @param list<string> $encodedValues Returns 413 when a restored public KV payload exceeds GET-all limits. */
+function data_kv_payload_status(array $encodedValues): int {
+    if (count($encodedValues) > DATA_KV_MAX_KEYS) return 413;
+
+    $payloadBytes = 0;
+    foreach ($encodedValues as $encodedValue) {
+        if (!is_string($encodedValue)) return 413;
+        $payloadBytes += strlen($encodedValue);
+        if ($payloadBytes > DATA_KV_MAX_BYTES) return 413;
+    }
+
+    return 200;
+}
+
 /** Returns 413 when a public KV upsert would exceed the GET-all limits. */
 function data_kv_write_status(PDO $db, int $uid, string $key, string $encodedValue): int {
     if (str_starts_with($key, '_')) return 200;
