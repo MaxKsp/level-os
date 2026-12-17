@@ -192,6 +192,7 @@ return [
         'password_reset_tokens' => ['kind' => 'ephemeral'],
         'email_delivery_outbox' => ['kind' => 'ephemeral'],
         'mobile_sessions' => ['kind' => 'ephemeral'],
+        'web_push_subscriptions' => ['kind' => 'ephemeral'],
         'rate_hits' => ['kind' => 'ephemeral'],
         // Credenciais e espelho derivados do Google não entram no backup
         // portátil; após restore, o usuário conecta a conta novamente.
