@@ -89,17 +89,20 @@ if ($method === 'POST') {
         $storedValue = $body['value'];
     }
     $encodedValue = json_encode($storedValue);
-    if (data_kv_write_status($db, $uid, $key, (string)$encodedValue) === 413) {
+    try {
+        if ($key === 'bank_favorites' || in_array($key, FINANCE_AUX_KV_KEYS, true)) {
+            finance_auxiliary_kv_save($db, $uid, $key, $storedValue);
+        } else {
+            data_kv_guarded_write($db, $uid, $key, (string)$encodedValue, static function () use ($db, $uid, $key, $encodedValue): void {
+                $stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
+                    ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
+                $stmt->execute([$uid, $key, $encodedValue]);
+            });
+        }
+    } catch (DataKvLimitExceeded) {
         http_response_code(413);
         echo json_encode(['error' => 'data_too_large']);
         exit;
-    }
-    if ($key === 'bank_favorites' || in_array($key, FINANCE_AUX_KV_KEYS, true)) {
-        finance_auxiliary_kv_save($db, $uid, $key, $storedValue);
-    } else {
-        $stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
-        $stmt->execute([$uid, $key, $encodedValue]);
     }
     echo json_encode(['ok' => true]);
     exit;

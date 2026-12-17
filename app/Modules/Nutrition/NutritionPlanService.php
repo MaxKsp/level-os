@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/Core/Clock.php';
+require_once dirname(__DIR__) . '/Data/DataKvLimits.php';
 
 /** @return array<string,mixed>|null */
 function nutrition_legacy_plan(PDO $db, int $userId): ?array {
@@ -20,7 +21,9 @@ function nutrition_write_legacy_plan(PDO $db, int $userId, ?array $plan): void {
     $sql = $driver === 'sqlite'
         ? 'INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?) ON CONFLICT(user_id, data_key) DO UPDATE SET data_value = excluded.data_value'
         : 'INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)';
-    $db->prepare($sql)->execute([$userId, 'nutrition_plan_v1', $encoded]);
+    data_kv_guarded_write($db, $userId, 'nutrition_plan_v1', $encoded, static function () use ($db, $sql, $userId, $encoded): void {
+        $db->prepare($sql)->execute([$userId, 'nutrition_plan_v1', $encoded]);
+    });
 }
 
 /** @return array<string,mixed> */
@@ -62,6 +65,7 @@ function nutrition_activate_plan(PDO $db, int $userId, array $plan, string $sour
     $own = !$db->inTransaction();
     if ($own) $db->beginTransaction();
     try {
+        data_kv_lock_user($db, $userId);
         $activeStmt = $db->prepare("SELECT id, client_id FROM nutrition_plans WHERE user_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1");
         $activeStmt->execute([$userId]);
         $previous = $activeStmt->fetch(PDO::FETCH_ASSOC);
@@ -134,10 +138,19 @@ function nutrition_restore_plan(PDO $db, int $userId, string $clientId): array {
 }
 
 function nutrition_archive_active_plan(PDO $db, int $userId): void {
-    $now = level_clock_utc_sql();
-    $db->prepare("UPDATE nutrition_plans SET status = 'archived', archived_at = ? WHERE user_id = ? AND status = 'active'")
-        ->execute([$now, $userId]);
-    nutrition_write_legacy_plan($db, $userId, null);
+    $ownsTransaction = !$db->inTransaction();
+    if ($ownsTransaction) $db->beginTransaction();
+    try {
+        data_kv_lock_user($db, $userId);
+        $now = level_clock_utc_sql();
+        $db->prepare("UPDATE nutrition_plans SET status = 'archived', archived_at = ? WHERE user_id = ? AND status = 'active'")
+            ->execute([$now, $userId]);
+        nutrition_write_legacy_plan($db, $userId, null);
+        if ($ownsTransaction) $db->commit();
+    } catch (Throwable $error) {
+        if ($ownsTransaction && $db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
 }
 
 /** @param array<string,mixed> $undo */
@@ -147,6 +160,7 @@ function nutrition_undo_activation(PDO $db, int $userId, array $undo): void {
     $own = !$db->inTransaction();
     if ($own) $db->beginTransaction();
     try {
+        data_kv_lock_user($db, $userId);
         $now = level_clock_utc_sql();
         $stmt = $db->prepare("UPDATE nutrition_plans SET status = 'archived', archived_at = ? WHERE user_id = ? AND client_id = ? AND status = 'active'");
         $stmt->execute([$now, $userId, $activated]);

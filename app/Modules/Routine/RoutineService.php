@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/Core/Clock.php';
+require_once dirname(__DIR__) . '/Data/DataKvLimits.php';
 
 const ROUTINE_TASKS_KEY = 'tasks_v6';
 
@@ -21,14 +22,16 @@ function routine_save_tasks(PDO $db, int $uid, array $tasks): void {
     if (count($tasks) > 5000) throw new OverflowException('Limite de tarefas excedido.');
     $encoded = json_encode(array_values($tasks), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     if (strlen($encoded) > 1024 * 1024) throw new OverflowException('Tarefas excedem o limite de armazenamento.');
-    if ((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
-        $sql = 'INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
-            ON CONFLICT(user_id, data_key) DO UPDATE SET data_value = excluded.data_value';
-    } else {
-        $sql = 'INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)';
-    }
-    $db->prepare($sql)->execute([$uid, ROUTINE_TASKS_KEY, $encoded]);
+    data_kv_guarded_write($db, $uid, ROUTINE_TASKS_KEY, $encoded, static function () use ($db, $uid, $encoded): void {
+        if ((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $sql = 'INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
+                ON CONFLICT(user_id, data_key) DO UPDATE SET data_value = excluded.data_value';
+        } else {
+            $sql = 'INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)';
+        }
+        $db->prepare($sql)->execute([$uid, ROUTINE_TASKS_KEY, $encoded]);
+    });
 }
 
 /** @param array<string,mixed> $input @return array<string,mixed> */

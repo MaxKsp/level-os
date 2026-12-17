@@ -112,6 +112,7 @@ $db = get_db();
 $requestId = audit_request_id();
 $db->beginTransaction();
 try {
+    data_kv_lock_user($db, $uid);
     // Restore substitui o escopo público deste usuário; chaves internas são preservadas.
     $deleteKv = $db->prepare("DELETE FROM kv_store WHERE user_id = ? AND data_key NOT LIKE '\\_%'");
     $deleteKv->execute([$uid]);

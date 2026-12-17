@@ -692,9 +692,12 @@ final class AssistantActionExecutor {
             $this->db->prepare('DELETE FROM kv_store WHERE user_id = ? AND data_key = ?')->execute([$uid, $key]);
             return;
         }
-        $this->db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)')
-            ->execute([$uid, $key, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]);
+        $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        data_kv_guarded_write($this->db, $uid, $key, $encoded, function () use ($uid, $key, $encoded): void {
+            $this->db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)')
+                ->execute([$uid, $key, $encoded]);
+        });
     }
 
     /** @return list<array<string,mixed>> */

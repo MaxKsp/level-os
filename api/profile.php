@@ -5,6 +5,7 @@ api_require_method(['GET', 'POST']);
 
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../app/Core/Clock.php';
+require_once __DIR__ . '/../app/Modules/Data/DataKvLimits.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
@@ -85,8 +86,16 @@ if ($birthDate !== '' && $profile['birthDate'] === '') {
 }
 
 $encoded = json_encode($profile, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-$stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
-    ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
-$stmt->execute([$uid, $storageKey, $encoded]);
+try {
+    data_kv_guarded_write($db, $uid, $storageKey, $encoded, static function () use ($db, $uid, $storageKey, $encoded): void {
+        $stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
+        $stmt->execute([$uid, $storageKey, $encoded]);
+    });
+} catch (DataKvLimitExceeded) {
+    http_response_code(413);
+    echo json_encode(['error' => 'data_too_large']);
+    exit;
+}
 
 echo json_encode($profile, JSON_UNESCAPED_UNICODE);

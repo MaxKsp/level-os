@@ -61,6 +61,8 @@ try {
     }
 } catch (AssistantUsageLimitExceeded $e) {
     http_response_code(429); header('Retry-After: 3600'); echo json_encode(['error'=>'assistant_daily_limit','message'=>'O limite diário do Agente de IA foi atingido. Consultas locais continuam disponíveis; novas gerações serão liberadas no próximo dia.'], JSON_UNESCAPED_UNICODE);
+} catch (DataKvLimitExceeded $e) {
+    http_response_code(413); echo json_encode(['error'=>'data_too_large']);
 } catch (InvalidArgumentException|AssistantRouteException $e) {
     [$errorCode, $errorMessage] = $classifyActionError($e);
     http_response_code($errorCode === 'assistant_duplicate' || $errorCode === 'assistant_conflict' ? 409 : 422);
