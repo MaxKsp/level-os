@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/Core/TokenCrypto.php';
 
 final class EmailOutbox {
+    private const CLAIM_TTL_SECONDS = 300;
     private readonly Closure $sender;
 
     /** @param callable(string,array,string):bool|null $sender */
@@ -37,7 +38,8 @@ final class EmailOutbox {
 
         if ($id !== false) {
             $save = $this->db->prepare('UPDATE email_delivery_outbox
-                SET recipient_email = ?, token_hash = ?, token_ciphertext = ?, expires_at = ?, created_at = CURRENT_TIMESTAMP
+                SET recipient_email = ?, token_hash = ?, token_ciphertext = ?, expires_at = ?,
+                    status = \'pending\', claim_token = NULL, claim_expires_at = NULL, created_at = CURRENT_TIMESTAMP
                 WHERE id = ?');
             $save->execute([$recipient, $tokenHash, $ciphertext, $expiresAt, (int)$id]);
             return;
@@ -62,30 +64,45 @@ final class EmailOutbox {
             $where[] = 'event_type = ?';
             $params[] = $eventType;
         }
-        $sql = 'SELECT id, user_id, event_type, recipient_email, token_hash, token_ciphertext, expires_at
-            FROM email_delivery_outbox'
-            . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where))
+        $now = time();
+        $sql = 'SELECT id FROM email_delivery_outbox
+            WHERE (status = \'pending\' OR (status = \'claimed\' AND claim_expires_at <= ?))'
+            . ($where === [] ? '' : ' AND ' . implode(' AND ', $where))
             . ' ORDER BY id ASC LIMIT ' . $limit;
         $query = $this->db->prepare($sql);
-        $query->execute($params);
+        $query->execute([$now, ...$params]);
 
         $result = ['attempted' => 0, 'sent' => 0, 'discarded' => 0, 'failed' => 0];
-        foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $pending) {
+        $claim = $this->db->prepare('UPDATE email_delivery_outbox
+            SET status = \'claimed\', claim_token = ?, claim_expires_at = ?
+            WHERE id = ? AND (status = \'pending\' OR (status = \'claimed\' AND claim_expires_at <= ?))');
+        $fetch = $this->db->prepare('SELECT id, user_id, event_type, recipient_email, token_hash, token_ciphertext, expires_at
+            FROM email_delivery_outbox WHERE id = ? AND claim_token = ?');
+
+        foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $candidate) {
+            $id = (int)$candidate['id'];
+            $claimToken = bin2hex(random_bytes(32));
+            $claim->execute([$claimToken, $now + self::CLAIM_TTL_SECONDS, $id, $now]);
+            if ($claim->rowCount() !== 1) continue;
+
+            $fetch->execute([$id, $claimToken]);
+            $pending = $fetch->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($pending)) continue;
+
             $result['attempted']++;
-            $id = (int)$pending['id'];
             $uid = (int)$pending['user_id'];
             $type = (string)$pending['event_type'];
             $tokenHash = (string)$pending['token_hash'];
             $expiresAt = (int)$pending['expires_at'];
 
             if ($expiresAt <= time() || !in_array($type, ['verification', 'password_reset'], true)) {
-                $this->delete($id, $tokenHash);
+                $this->delete($id, $claimToken);
                 $result['discarded']++;
                 continue;
             }
 
             if (!$this->isCurrent($pending, $tokenHash, $expiresAt)) {
-                $this->delete($id, $tokenHash);
+                $this->delete($id, $claimToken);
                 $result['discarded']++;
                 continue;
             }
@@ -93,16 +110,19 @@ final class EmailOutbox {
             try {
                 $token = $this->crypto->decrypt((string)$pending['token_ciphertext'], $uid, 'email_outbox', $type);
             } catch (Throwable) {
+                $this->releaseClaim($id, $claimToken);
                 $result['failed']++;
                 continue;
             }
             if (!hash_equals($tokenHash, hash('sha256', $token))) {
+                $this->releaseClaim($id, $claimToken);
                 $result['failed']++;
                 continue;
             }
 
             $baseUrl = email_app_base_url();
             if ($baseUrl === null) {
+                $this->releaseClaim($id, $claimToken);
                 $result['failed']++;
                 continue;
             }
@@ -122,11 +142,12 @@ final class EmailOutbox {
                 $sent = false;
             }
             if (!$sent) {
+                $this->releaseClaim($id, $claimToken);
                 $result['failed']++;
                 continue;
             }
 
-            $this->delete($id, $tokenHash);
+            $this->delete($id, $claimToken);
             $result['sent']++;
         }
 
@@ -160,8 +181,15 @@ final class EmailOutbox {
         return is_int($resetExpiresAt) && $resetExpiresAt === $expiresAt && $expiresAt > time();
     }
 
-    private function delete(int $id, string $tokenHash): void {
-        $delete = $this->db->prepare('DELETE FROM email_delivery_outbox WHERE id = ? AND token_hash = ?');
-        $delete->execute([$id, $tokenHash]);
+    private function releaseClaim(int $id, string $claimToken): void {
+        $release = $this->db->prepare("UPDATE email_delivery_outbox
+            SET status = 'pending', claim_token = NULL, claim_expires_at = NULL
+            WHERE id = ? AND claim_token = ?");
+        $release->execute([$id, $claimToken]);
+    }
+
+    private function delete(int $id, string $claimToken): void {
+        $delete = $this->db->prepare('DELETE FROM email_delivery_outbox WHERE id = ? AND claim_token = ?');
+        $delete->execute([$id, $claimToken]);
     }
 }

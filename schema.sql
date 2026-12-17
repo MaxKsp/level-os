@@ -88,9 +88,13 @@ CREATE TABLE IF NOT EXISTS email_delivery_outbox (
   token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   token_ciphertext VARCHAR(512) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   expires_at BIGINT UNSIGNED NOT NULL,
+  status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'pending',
+  claim_token CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  claim_expires_at BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE INDEX uq_email_delivery_user_event (user_id, event_type),
   INDEX idx_email_delivery_expiry (expires_at),
+  INDEX idx_email_delivery_claim (status, claim_expires_at, id),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

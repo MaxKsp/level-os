@@ -46,7 +46,7 @@ return static function (): void {
         expires_at TEXT NOT NULL,
         used_at TEXT NULL
     )');
-    $db->exec('CREATE TABLE email_delivery_outbox (
+    $db->exec("CREATE TABLE email_delivery_outbox (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
         event_type TEXT NOT NULL,
@@ -54,9 +54,12 @@ return static function (): void {
         token_hash TEXT NOT NULL,
         token_ciphertext TEXT NOT NULL,
         expires_at INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        claim_token TEXT NULL,
+        claim_expires_at INTEGER NULL,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (user_id, event_type)
-    )');
+    )");
 
     $userId = 7;
     $token = bin2hex(random_bytes(32));
@@ -98,7 +101,43 @@ return static function (): void {
     test_assert_true(!str_contains($logged, $token), 'A provider exception must not put the bearer token into PHP logs.');
     test_assert_true(!str_contains(json_encode($failed), $token), 'Failure results must not expose the token to CLI output.');
     test_assert_same(1, (int)$db->query('SELECT COUNT(*) FROM email_delivery_outbox')->fetchColumn(), 'A failed send must not clear the durable pending row.');
+    test_assert_same('pending', $db->query('SELECT status FROM email_delivery_outbox')->fetchColumn(), 'A failed send must release its claim for an immediate retry.');
     test_assert_true(str_contains($requests[0]['message']['text'], 'token=' . $token), 'The retry must use the original current token.');
+
+    $nestedToken = bin2hex(random_bytes(32));
+    $nestedHash = hash('sha256', $nestedToken);
+    $db->prepare('INSERT INTO users (id, email, email_verify_token) VALUES (?, ?, ?)')
+        ->execute([8, 'nested@example.com', $nestedHash]);
+    $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)')
+        ->execute([8, '_email_verify_expires_at', json_encode($expiresAt)]);
+    $nestedOutboxResult = null;
+    $nestedSendAttempts = 0;
+    $reentrantOutbox = null;
+    $reentrantOutbox = new EmailOutbox($db, $crypto, static function () use (&$reentrantOutbox, &$nestedOutboxResult, &$nestedSendAttempts): bool {
+        $nestedSendAttempts++;
+        if ($nestedSendAttempts === 1) $nestedOutboxResult = $reentrantOutbox->deliverPending(1, 8, 'verification');
+        return true;
+    });
+    $reentrantOutbox->enqueue(8, 'verification', 'nested@example.com', $nestedToken, $expiresAt);
+    $reentrantResult = $reentrantOutbox->deliverPending(1, 8, 'verification');
+    test_assert_same(1, $nestedSendAttempts, 'A pending row already claimed by another worker must not be sent twice.');
+    test_assert_same(['attempted' => 0, 'sent' => 0, 'discarded' => 0, 'failed' => 0], $nestedOutboxResult,
+        'A concurrent delivery must skip the row while its durable claim is live.');
+    test_assert_same(1, $reentrantResult['sent'], 'The worker holding the claim must complete the delivery.');
+    test_assert_same(0, (int)$db->query('SELECT COUNT(*) FROM email_delivery_outbox WHERE user_id = 8')->fetchColumn(),
+        'A successfully claimed delivery must clear only its own pending row.');
+
+    $leaseToken = bin2hex(random_bytes(32));
+    $leaseHash = hash('sha256', $leaseToken);
+    $db->prepare('UPDATE users SET email_verify_token = ? WHERE id = 8')->execute([$leaseHash]);
+    $db->prepare('UPDATE kv_store SET data_value = ? WHERE user_id = 8 AND data_key = ?')
+        ->execute([json_encode($expiresAt), '_email_verify_expires_at']);
+    $reentrantOutbox->enqueue(8, 'verification', 'nested@example.com', $leaseToken, $expiresAt);
+    $db->prepare("UPDATE email_delivery_outbox SET status = 'claimed', claim_token = ?, claim_expires_at = ? WHERE user_id = 8")
+        ->execute([str_repeat('a', 32), time() - 1]);
+    $expiredLeaseOutbox = new EmailOutbox($db, $crypto, static fn(): bool => true);
+    $expiredLease = $expiredLeaseOutbox->deliverPending(1, 8, 'verification');
+    test_assert_same(1, $expiredLease['sent'], 'An expired durable claim must be recoverable by another worker.');
 
     $sentRequests = [];
     $successfulOutbox = new EmailOutbox(
@@ -153,9 +192,17 @@ return static function (): void {
     $schemaContract = require $root . '/config/schema-contract.php';
     $backupContract = require $root . '/config/backup-contract.php';
     $migration = (string)file_get_contents($root . '/migrations/2026-12-16-email-delivery-outbox.sql');
+    $claimMigration = (string)file_get_contents($root . '/migrations/2026-12-17-email-delivery-outbox-claim.sql');
+    $claimRollback = (string)file_get_contents($root . '/migrations/2026-12-17-email-delivery-outbox-claim.down.sql');
     $script = (string)file_get_contents($root . '/scripts/resend-pending-emails.php');
     test_assert_true(isset($schemaContract['email_delivery_outbox']), 'The outbox must be included in the schema audit contract.');
     test_assert_same('ephemeral', $backupContract['tables']['email_delivery_outbox']['kind'] ?? null, 'Encrypted bearer tokens must not enter portable backups.');
     test_assert_true(str_contains($migration, 'token_ciphertext') && str_contains($migration, 'ON DELETE CASCADE'), 'The additive migration must persist encrypted tokens and clean up with the user.');
     test_assert_true(!str_contains($script, '$e->getMessage()') && !str_contains($script, 'var_dump('), 'The CLI retry must not print exception details or token payloads.');
+    test_assert_true(str_contains($claimMigration, "DEFAULT ''pending''") && str_contains($claimMigration, 'claim_expires_at'),
+        'The durable claim migration must add a retryable pending status and expiring claim.');
+    test_assert_true(str_contains($claimRollback, 'DROP COLUMN') && str_contains($claimRollback, "DELETE FROM schema_migrations"),
+        'The claim migration must provide a manual rollback that removes its schema and ledger entry.');
+    test_assert_true(!str_starts_with(trim($claimRollback), '-- levelos:migration'),
+        'The rollback script must not be discovered as a forward migration.');
 };

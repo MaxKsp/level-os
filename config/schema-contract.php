@@ -147,12 +147,16 @@ return [
             'token_hash' => ['type' => 'char', 'length' => 64, 'nullable' => false],
             'token_ciphertext' => ['type' => 'varchar', 'length' => 512, 'nullable' => false],
             'expires_at' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => false],
+            'status' => ['type' => 'varchar', 'length' => 16, 'nullable' => false],
+            'claim_token' => ['type' => 'char', 'length' => 64, 'nullable' => true],
+            'claim_expires_at' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => true],
             'created_at' => ['type' => 'timestamp', 'nullable' => false],
         ],
         'primary_key' => ['id'],
         'indexes' => [
             ['name' => 'uq_email_delivery_user_event', 'columns' => ['user_id', 'event_type'], 'unique' => true],
             ['name' => 'idx_email_delivery_expiry', 'columns' => ['expires_at'], 'unique' => false],
+            ['name' => 'idx_email_delivery_claim', 'columns' => ['status', 'claim_expires_at', 'id'], 'unique' => false],
         ],
         'foreign_keys' => [
             ['column' => 'user_id', 'ref_table' => 'users', 'ref_column' => 'id', 'on_delete' => 'CASCADE'],
