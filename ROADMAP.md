@@ -100,8 +100,9 @@ própria e um PR separado.
       muito acima da média histórica da categoria (média + 2σ, mínimo 4
       lançamentos anteriores). Card âmbar com % acima da média, toque abre a
       despesa; dispensável por mês. Puro no cliente, sem backend.
-- [ ] **Web Push (VAPID)** — notificação nativa com o app fechado. Exige
-      lib de criptografia via composer; hoje o caminho é o aviso por e-mail.
+- [ ] **Web Push (VAPID)** — subscription por usuário/dispositivo, endpoints
+      autenticados e interface de entrega implementados; falta integrar uma
+      biblioteca PHP de VAPID via Composer para enviar com o app fechado.
 - [x] **Agente de IA real** — endpoint PHP com provedores compatíveis,
       ferramentas controladas, auditoria, criptografia e desfazer ação.
 
