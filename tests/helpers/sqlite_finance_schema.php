@@ -41,7 +41,9 @@ function make_sqlite_finance_db(): PDO {
             km INTEGER NULL,
             payday INTEGER NULL,
             parcelas INTEGER NULL,
-            created_at INTEGER NULL
+            created_at INTEGER NULL,
+            fitid TEXT NULL,
+            UNIQUE (user_id, account_id, fitid)
         )'
     );
 

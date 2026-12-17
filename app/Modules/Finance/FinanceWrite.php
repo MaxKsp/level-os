@@ -48,16 +48,19 @@ function finance_save_set(PDO $db, int $uid, string $set, array $rows, bool $awa
         } else {
             $db->prepare('DELETE FROM transactions WHERE user_id = ? AND kind = ?')->execute([$uid, $set]);
             $ins = $db->prepare('INSERT INTO transactions
-                (user_id, kind, client_id, label, value, value_cents, tx_date, tx_time, category, method, bank, recurrence, income_type, end_date, salary_details, account_id, km, payday, parcelas, created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+                (user_id, kind, client_id, label, value, value_cents, tx_date, tx_time, category, method, bank, recurrence, income_type, end_date, salary_details, account_id, fitid, km, payday, parcelas, created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
             foreach ($rows as $t) {
+                $fitid = isset($t['fitid']) && is_string($t['fitid']) ? trim($t['fitid']) : null;
+                if ($fitid === '') $fitid = null;
+                if ($fitid !== null && mb_strlen($fitid, 'UTF-8') > 255) throw new InvalidArgumentException('OFX FITID exceeds 255 characters.');
                 if ($set === 'expense') {
                     $clientId = (string)($t['id'] ?? uniqid('t'));
                     $parc = isset($t['parcelas']) && (int)$t['parcelas'] >= 2 ? (int)$t['parcelas'] : null;
                     $valueCents = fin_money_to_cents($t['value'] ?? 0);
                     $ins->execute([$uid, 'expense', $clientId, $t['label'] ?? '', fin_cents_to_decimal($valueCents), $valueCents,
                         $t['date'] ?? null, $t['time'] ?? null, $t['categoria'] ?? null, $t['method'] ?? null,
-                        $t['bank'] ?? null, $t['recorrencia'] ?? null, null, null, null, $t['accountId'] ?? null, null, null, $parc,
+                        $t['bank'] ?? null, $t['recorrencia'] ?? null, null, null, null, $t['accountId'] ?? null, $fitid, null, null, $parc,
                         isset($t['createdAt']) ? (int)$t['createdAt'] : null]);
                 } elseif ($set === 'income') {
                     $clientId = (string)($t['id'] ?? uniqid('i'));
@@ -69,13 +72,13 @@ function finance_save_set(PDO $db, int $uid, string $set, array $rows, bool $awa
                         if (is_string($encodedSalary) && strlen($encodedSalary) <= 16384) $salaryDetails = $encodedSalary;
                     }
                     $ins->execute([$uid, 'income', $clientId, $t['label'] ?? '', fin_cents_to_decimal($valueCents), $valueCents,
-                        $t['date'] ?? null, null, null, null, null, null, $t['type'] ?? null, $t['endDate'] ?? null, $salaryDetails, $t['accountId'] ?? null, null, $pd, null,
+                        $t['date'] ?? null, null, null, null, null, null, $t['type'] ?? null, $t['endDate'] ?? null, $salaryDetails, $t['accountId'] ?? null, $fitid, null, $pd, null,
                         isset($t['createdAt']) ? (int)$t['createdAt'] : null]);
                 } else { // income_var
                     $clientId = (string)($t['id'] ?? uniqid('v'));
                     $valueCents = fin_money_to_cents($t['valor'] ?? 0);
                     $ins->execute([$uid, 'income_var', $clientId, $t['label'] ?? null, fin_cents_to_decimal($valueCents), $valueCents,
-                        $t['date'] ?? null, null, null, null, null, null, null, null, null, $t['accountId'] ?? null,
+                        $t['date'] ?? null, null, null, null, null, null, null, null, null, $t['accountId'] ?? null, $fitid,
                         isset($t['km']) && $t['km'] !== null ? (int)$t['km'] : null, null, null,
                         null]);
                 }
