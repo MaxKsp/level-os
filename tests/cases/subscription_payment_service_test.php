@@ -214,8 +214,20 @@ return function (): void {
         'levelos-partial-refund',
         'partially_refunded'
     );
-    test_assert_same('processed', $partialRefund['status'], 'An approved payment with partial-refund status detail should reconcile as a refund.');
-    test_assert_same('canceled', $db->query('SELECT status FROM subscriptions WHERE user_id = 26')->fetchColumn(), 'Partial refunds must revoke the affected paid entitlement.');
+    test_assert_same('recorded', $partialRefund['status'], 'A partial refund is only recorded.');
+    test_assert_same(false, $partialRefund['entitlement_changed'], 'A partial refund must not change the entitlement.');
+    test_assert_same('active', $db->query('SELECT status FROM subscriptions WHERE user_id = 26')->fetchColumn(), 'Partial refunds must keep paid access.');
+
+    $mediation = subscription_reconcile_provider_event(
+        $db,
+        'mp:payment:partial-26:in_mediation',
+        null,
+        'payment-partial-refund',
+        'levelos-partial-refund',
+        'in_mediation'
+    );
+    test_assert_same('recorded', $mediation['status'], 'An open dispute is only recorded.');
+    test_assert_same('active', $db->query('SELECT status FROM subscriptions WHERE user_id = 26')->fetchColumn(), 'An open dispute must keep paid access until it is lost (charged_back).');
 
     $mismatchedOwner = subscription_reconcile_provider_event(
         $db,
