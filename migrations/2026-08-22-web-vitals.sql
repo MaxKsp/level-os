@@ -1,3 +1,4 @@
+-- levelos:migration
 CREATE TABLE IF NOT EXISTS web_vitals_daily (
   user_id INT UNSIGNED NOT NULL,
   metric_date DATE NOT NULL,

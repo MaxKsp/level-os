@@ -15,6 +15,10 @@ return static function (): void {
     $registerSource = (string)file_get_contents($root . '/register.php');
     $resendSource = (string)file_get_contents($root . '/resend-verification.php');
     $loginSource = (string)file_get_contents($root . '/login.php');
+    $registerCommit = strpos($registerSource, '$db->commit();');
+    $resendCommit = strpos($resendSource, '$db->commit();');
+    $resetFlow = substr($authSource, (int)strpos($authSource, 'function issue_password_reset_if_account_exists'));
+    $resetCommit = strpos($resetFlow, '$db->commit();');
 
     test_assert_true(
         str_contains($authSource, 'strtolower(trim($email))')
@@ -36,9 +40,22 @@ return static function (): void {
         'Verification resend must apply independent IP and account limits.'
     );
     test_assert_true(
-        str_contains($registerSource, '$verificationDelivered = send_transactional_email(')
+        str_contains($registerSource, '$outbox->enqueue(')
+            && str_contains($registerSource, '$outbox->deliverPending(')
+            && str_contains($resendSource, '$outbox->enqueue(')
+            && str_contains($resendSource, '$outbox->deliverPending(')
+            && str_contains($authSource, "'password_reset'")
+            && $registerCommit !== false
+            && strpos($registerSource, '$outbox->enqueue(') < $registerCommit
+            && strpos($registerSource, '$outbox->deliverPending(') > $registerCommit
+            && $resendCommit !== false
+            && strpos($resendSource, '$outbox->enqueue(') < $resendCommit
+            && strpos($resendSource, '$outbox->deliverPending(') > $resendCommit
+            && $resetCommit !== false
+            && strpos($resetFlow, '$outbox->enqueue(') < $resetCommit
+            && strpos($resetFlow, '$outbox->deliverPending(') > $resetCommit
             && str_contains($registerSource, 'verification_delivery_failed'),
-        'Registration must distinguish account creation from e-mail delivery.'
+        'Verification and reset links must be durably queued before delivery is attempted.'
     );
     test_assert_true(
         str_contains($loginSource, "'verification_delivery_failed'"),

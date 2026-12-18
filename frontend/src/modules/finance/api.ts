@@ -82,6 +82,8 @@ interface ServerOfxRow {
   desc?: unknown
   fitid?: unknown
   dup?: unknown
+  already_imported?: unknown
+  fitid_duplicate?: unknown
 }
 
 export async function previewOfxServer(file: File, accountId: string): Promise<{ rows: OfxPreviewRow[]; skipped: number }> {
@@ -109,6 +111,8 @@ export async function previewOfxServer(file: File, accountId: string): Promise<{
       kind: row.kind === "income" ? "entrada" as const : "saida" as const,
       desc: typeof row.desc === "string" && row.desc.trim() ? row.desc.trim() : "Lançamento OFX",
       fitid,
+      alreadyImported: Boolean(row.already_imported),
+      fitidDuplicate: Boolean(row.fitid_duplicate),
       duplicate: Boolean(row.dup),
     }]
   }) }

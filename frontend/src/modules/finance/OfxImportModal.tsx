@@ -22,7 +22,8 @@ export function OfxImportForm({ onCancel, onComplete }: { onCancel: () => void; 
   const [skipped, setSkipped] = useState(0)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
-  const chosen = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
+  const chosen = useMemo(() => rows.filter((row) => selected.has(row.id) && !row.fitidDuplicate), [rows, selected])
+  const alreadyImported = rows.filter((row) => row.alreadyImported).length
 
   // Duplicidade depende da conta de destino, então a prévia é refeita quando ela muda.
   const preview = async (target: File, account: string) => {
@@ -39,8 +40,8 @@ export function OfxImportForm({ onCancel, onComplete }: { onCancel: () => void; 
         const text = await target.text()
         const sameAccount = (id?: string | null) => !id || id === account
         parsed = parseOfxClient(text, [
-          ...fin.expenses.filter((item) => sameAccount(item.accountId)).map((item) => ({ date: item.date, value: item.value, kind: "saida" as const })),
-          ...fin.variableIncome.filter((item) => sameAccount(item.accountId)).map((item) => ({ date: item.date, value: item.valor, kind: "entrada" as const })),
+          ...fin.expenses.filter((item) => sameAccount(item.accountId)).map((item) => ({ date: item.date, value: item.value, kind: "saida" as const, fitid: item.fitid })),
+          ...fin.variableIncome.filter((item) => sameAccount(item.accountId)).map((item) => ({ date: item.date, value: item.valor, kind: "entrada" as const, fitid: item.fitid })),
         ])
         ignored = (text.match(/<STMTTRN>/gi)?.length ?? 0) - parsed.length
       }
@@ -75,11 +76,11 @@ export function OfxImportForm({ onCancel, onComplete }: { onCancel: () => void; 
     const expenses: ExpenseLineV4[] = chosen.filter((row) => row.kind === "saida").map((row) => ({
       id: genId("ofx-exp"), label: row.desc, value: row.value, date: row.date, time: null,
       recorrencia: "none", categoria: "outros", method: "ofx", bank: account.bank,
-      accountId: account.id, parcelas: null, createdAt: now,
+      accountId: account.id, parcelas: null, createdAt: now, fitid: row.fitid,
     }))
     const income: IfoodEntry[] = chosen.filter((row) => row.kind === "entrada").map((row) => ({
       id: genId("ofx-inc"), label: row.desc, valor: row.value, date: row.date,
-      km: null, accountId: account.id, source: "ofx",
+      km: null, accountId: account.id, source: "ofx", fitid: row.fitid,
     }))
     if (expenses.length) fin.addExpenses(expenses)
     if (income.length) fin.addVariableIncomes(income)
@@ -116,13 +117,14 @@ export function OfxImportForm({ onCancel, onComplete }: { onCancel: () => void; 
         </div>
 
         {rows.length ? <>
+          {alreadyImported ? <p role="status" className="rounded-xl border border-warning/25 bg-warning/5 px-3 py-2 text-xs text-on-surface-variant">{alreadyImported === 1 ? "1 lançamento já foi importado" : `${alreadyImported} lançamentos já foram importados`}. Esses FITIDs serão ignorados.</p> : null}
           {skipped ? <p role="status" className="rounded-xl border border-warning/25 bg-warning/5 px-3 py-2 text-xs text-on-surface-variant">{skipped === 1 ? "1 lançamento foi ignorado" : `${skipped} lançamentos foram ignorados`} por não ter data ou valor válidos.</p> : null}
           <div className="max-h-64 overflow-auto rounded-xl border border-outline-variant">
             <table className="w-full min-w-[580px] text-left text-xs">
               <thead className="sticky top-0 bg-surface-container-high text-muted"><tr><th className="p-3">Importar</th><th>Data</th><th>Descrição</th><th>Tipo</th><th className="pr-3 text-right">Valor</th></tr></thead>
               <tbody className="divide-y divide-outline-variant">{rows.map((row) => <tr key={row.id} className={row.duplicate ? "opacity-55" : ""}>
-                <td className="px-1"><label className="flex size-11 cursor-pointer items-center justify-center"><input type="checkbox" aria-label={`Importar ${row.desc} de ${row.date.split("-").reverse().join("/")}`} checked={selected.has(row.id)} onChange={(e) => setSelected((current) => { const next = new Set(current); e.target.checked ? next.add(row.id) : next.delete(row.id); return next })} className="size-4 accent-primary" /></label></td>
-                <td className="font-mono text-muted">{row.date.split("-").reverse().join("/")}</td><td className="max-w-[250px] truncate text-on-surface">{row.desc}{row.duplicate ? <span className="ml-2 rounded bg-warning/15 px-1.5 py-0.5 text-warning">possível duplicado</span> : null}</td>
+                <td className="px-1"><label className="flex size-11 cursor-pointer items-center justify-center"><input type="checkbox" aria-label={`Importar ${row.desc} de ${row.date.split("-").reverse().join("/")}`} checked={selected.has(row.id)} disabled={row.fitidDuplicate} onChange={(e) => setSelected((current) => { const next = new Set(current); e.target.checked ? next.add(row.id) : next.delete(row.id); return next })} className="size-4 accent-primary disabled:cursor-not-allowed" /></label></td>
+                <td className="font-mono text-muted">{row.date.split("-").reverse().join("/")}</td><td className="max-w-[250px] truncate text-on-surface">{row.desc}{row.alreadyImported ? <span className="ml-2 rounded bg-warning/15 px-1.5 py-0.5 text-warning">já importado</span> : row.fitidDuplicate ? <span className="ml-2 rounded bg-warning/15 px-1.5 py-0.5 text-warning">FITID repetido no arquivo</span> : row.duplicate ? <span className="ml-2 rounded bg-warning/15 px-1.5 py-0.5 text-warning">possível duplicado</span> : null}</td>
                 <td className={row.kind === "entrada" ? "text-tertiary" : "text-error"}>{row.kind === "entrada" ? "Entrada" : "Saída"}</td><td className="pr-3 text-right font-mono text-on-surface">{formatCurrency(row.value)}</td>
               </tr>)}</tbody>
             </table>

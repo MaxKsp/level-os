@@ -66,6 +66,8 @@ O APK de debug é gerado em:
 
 ## Limite atual
 
-O app registra os dispositivos, mas o envio automático ainda precisa de um
-worker/cron que leia os lembretes e entregue mensagens via FCM/APNs. Web Push
-VAPID é uma integração separada e ainda não está implementada.
+O app registra os dispositivos nativos; o envio automático via FCM/APNs ainda
+precisa de worker/cron. Para Web Push, os endpoints autenticados de inscrição e
+cancelamento e a interface de entrega estão implementados. O sender VAPID real
+continua bloqueado: o repositório não inclui biblioteca PHP de Web Push/VAPID.
+Nenhuma notificação é enviada por esses endpoints.

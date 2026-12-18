@@ -1,11 +1,14 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../app/Shared/ApiMethod.php';
+api_require_method(['GET', 'POST']);
 
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../finance.php';
 require_once __DIR__ . '/../plan.php';
 require_once __DIR__ . '/../app/Modules/Finance/FinanceDataBootstrap.php';
 require_once __DIR__ . '/../app/Modules/Finance/FinanceAuxiliaryKv.php';
+require_once __DIR__ . '/../app/Modules/Data/DataKvLimits.php';
 
 header('Content-Type: application/json; charset=utf-8');
 $uid = require_login();
@@ -21,15 +24,15 @@ if ($method === 'GET') {
         try {
             // Duas queries fixas no financeiro; KV também é carregado em lote.
             $financeData = finance_data_bootstrap($db, $uid);
-            $stmt = $db->prepare("SELECT data_key, data_value FROM kv_store WHERE user_id = ? AND data_key NOT LIKE '\\_%' ORDER BY data_key LIMIT 501");
+            $stmt = $db->prepare("SELECT data_key, data_value FROM kv_store WHERE user_id = ? AND data_key NOT LIKE '\\_%' ORDER BY data_key LIMIT " . (DATA_KV_MAX_KEYS + 1));
             $stmt->execute([$uid]);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            if (count($rows) > 500) throw new OverflowException('User data key limit exceeded.');
+            if (count($rows) > DATA_KV_MAX_KEYS) throw new OverflowException('User data key limit exceeded.');
             $out = [];
             $payloadBytes = 0;
             foreach ($rows as $row) {
                 $payloadBytes += strlen((string)$row['data_value']);
-                if ($payloadBytes > 2 * 1024 * 1024) throw new OverflowException('User data payload limit exceeded.');
+                if ($payloadBytes > DATA_KV_MAX_BYTES) throw new OverflowException('User data payload limit exceeded.');
                 $out[$row['data_key']] = json_decode((string)$row['data_value'], false, 512, JSON_THROW_ON_ERROR);
             }
             foreach ($financeData as $kvKey => $value) $out[$kvKey] = $value;
@@ -81,13 +84,25 @@ if ($method === 'POST') {
             echo json_encode(['error' => 'invalid value']);
             exit;
         }
-        finance_auxiliary_kv_save($db, $uid, $key, $favorites);
-    } elseif (in_array($key, FINANCE_AUX_KV_KEYS, true)) {
-        finance_auxiliary_kv_save($db, $uid, $key, $body['value']);
+        $storedValue = $favorites;
     } else {
-        $stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
-        $stmt->execute([$uid, $key, json_encode($body['value'])]);
+        $storedValue = $body['value'];
+    }
+    $encodedValue = json_encode($storedValue);
+    try {
+        if ($key === 'bank_favorites' || in_array($key, FINANCE_AUX_KV_KEYS, true)) {
+            finance_auxiliary_kv_save($db, $uid, $key, $storedValue);
+        } else {
+            data_kv_guarded_write($db, $uid, $key, (string)$encodedValue, static function () use ($db, $uid, $key, $encodedValue): void {
+                $stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
+                    ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
+                $stmt->execute([$uid, $key, $encodedValue]);
+            });
+        }
+    } catch (DataKvLimitExceeded) {
+        http_response_code(413);
+        echo json_encode(['error' => 'data_too_large']);
+        exit;
     }
     echo json_encode(['ok' => true]);
     exit;

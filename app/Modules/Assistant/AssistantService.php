@@ -220,6 +220,7 @@ final class AssistantService {
                 return $stored + ['idempotent' => true];
             }
             try {
+                if ((string)($route['action'] ?? '') !== 'query') data_kv_lock_user($this->db, $userId);
                 $result = $this->executor->execute($userId, $route, [], $module);
             } catch (DietPlanBudgetOutsideTolerance $budgetError) {
                 $this->db->rollBack();
@@ -243,6 +244,7 @@ final class AssistantService {
                 if (!is_array($locked) || (string)$locked['status'] !== 'routing') {
                     throw new RuntimeException('assistant_request_in_progress');
                 }
+                if ((string)($route['action'] ?? '') !== 'query') data_kv_lock_user($this->db, $userId);
                 $result = $this->executor->execute($userId, $route, [], $module);
                 $autoCorrectedBudget = true;
             }
@@ -352,6 +354,7 @@ final class AssistantService {
                 AssistantAgentPolicy::assertActionAllowed((string)$pendingModule, (string)$approvedRoute['action']);
                 $this->executor->preview($userId, $approvedRoute);
             }
+            data_kv_lock_user($this->db, $userId);
             $result = $this->executor->execute(
                 $userId,
                 $approvedRoute,
@@ -397,6 +400,7 @@ final class AssistantService {
             $undo = $this->repository->undoFromRow($row, $userId);
             if ($undo === null) throw new RuntimeException('undo_unavailable');
             $previousResponse = $this->repository->responseFromRow($row, $userId);
+            data_kv_lock_user($this->db, $userId);
             $message = $this->executor->undo($userId, $undo);
             $response = ['ok'=>true, 'status'=>'undone', 'message'=>$message, 'undoAvailable'=>false, 'actionToken'=>$actionToken];
             $this->repository->markUndone($userId, $actionToken, $response);

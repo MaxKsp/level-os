@@ -17,12 +17,12 @@ return function (): void {
     test_assert_same(['ok' => true], ['ok' => $result['body']['ok']], 'A valid OFX file must return ok:true.');
     test_assert_same(2, count($result['body']['rows']), 'A valid OFX file must produce two rows.');
     test_assert_equals(
-        ['date' => '2026-07-10', 'value' => 54.90, 'kind' => 'expense', 'desc' => 'Mercado Central', 'fitid' => 'OFX001', 'dup' => false],
+        ['date' => '2026-07-10', 'value' => 54.90, 'kind' => 'expense', 'desc' => 'Mercado Central', 'fitid' => 'OFX001', 'already_imported' => false, 'fitid_duplicate' => false, 'dup' => false],
         $result['body']['rows'][0],
         'Row shape must include date, value, kind, desc, fitid and dup.'
     );
     test_assert_equals(
-        ['date' => '2026-07-11', 'value' => 1200.00, 'kind' => 'income', 'desc' => 'Pagamento cliente XPTO', 'fitid' => 'OFX002', 'dup' => false],
+        ['date' => '2026-07-11', 'value' => 1200.00, 'kind' => 'income', 'desc' => 'Pagamento cliente XPTO', 'fitid' => 'OFX002', 'already_imported' => false, 'fitid_duplicate' => false, 'dup' => false],
         $result['body']['rows'][1],
         'Row shape must include date, value, kind, desc, fitid and dup.'
     );
@@ -33,6 +33,7 @@ return function (): void {
     $repeatPreview = finance_ofx_preview($db, $uid, $repeatOfx);
     test_assert_same(false, $repeatPreview['body']['rows'][0]['dup'], 'First occurrence must remain selectable.');
     test_assert_same(true, $repeatPreview['body']['rows'][1]['dup'], 'Repeated FITID in one import must be marked as duplicate.');
+    test_assert_same(true, $repeatPreview['body']['rows'][1]['fitid_duplicate'], 'Repeated FITID in one file must not be importable twice.');
 
     // Arquivo invalido -> 400, com a mensagem atual do parser.
     $invalid = finance_ofx_preview($db, $uid, 'nao e um arquivo ofx');
@@ -71,13 +72,41 @@ return function (): void {
         ['id' => 'conta-b', 'label' => 'Conta B', 'tipo' => 'corrente', 'saldo' => 0, 'principal' => false],
     ], false);
     finance_save_set($accountDb, $uid, 'expense', [
-        ['id' => 'exp_a', 'label' => 'Mercado na A', 'value' => 54.90, 'date' => '2026-07-10', 'accountId' => 'conta-a'],
+        ['id' => 'exp_a', 'label' => 'Mercado na A', 'value' => 54.90, 'date' => '2026-07-10', 'accountId' => 'conta-a', 'fitid' => 'OFX001'],
     ]);
+    finance_save_set($accountDb, $uid, 'income_var', [
+        ['id' => 'inc_a', 'label' => 'Pagamento na A', 'valor' => 1200.00, 'date' => '2026-07-11', 'accountId' => 'conta-a', 'fitid' => 'OFX002'],
+    ]);
+    $toA = finance_ofx_preview($accountDb, $uid, $ofx, 'conta-a');
+    test_assert_same(true, $toA['body']['rows'][0]['already_imported'], 'Reimporting the same file must identify the persisted FITID.');
+    test_assert_same(true, $toA['body']['rows'][1]['already_imported'], 'Persisted income FITIDs must also be recognized.');
+    test_assert_same('OFX001', finance_load_set($accountDb, $uid, 'expense')[0]['fitid'], 'FITID must survive the finance-set round-trip.');
+    $sameAccountDuplicateRejected = false;
+    try {
+        finance_save_set($accountDb, $uid, 'income_var', [
+            ['id' => 'inc_a', 'label' => 'Pagamento na A', 'valor' => 1200.00, 'date' => '2026-07-11', 'accountId' => 'conta-a', 'fitid' => 'OFX002'],
+            ['id' => 'inc_duplicate', 'label' => 'Pagamento duplicado', 'valor' => 1200.00, 'date' => '2026-07-11', 'accountId' => 'conta-a', 'fitid' => 'OFX002'],
+        ]);
+    } catch (PDOException) {
+        $sameAccountDuplicateRejected = true;
+    }
+    test_assert_same(true, $sameAccountDuplicateRejected, 'The database must reject duplicate FITIDs for one user/account.');
+    test_assert_same(1, count(finance_load_set($accountDb, $uid, 'income_var')), 'A rejected duplicate set replacement must roll back without losing the original transaction.');
+
     $toB = finance_ofx_preview($accountDb, $uid, $ofx, 'conta-b');
     test_assert_same(200, $toB['status'], 'An owned destination account must be accepted.');
+    test_assert_same(false, $toB['body']['rows'][0]['already_imported'], 'A FITID imported to another account must remain available here.');
     test_assert_same(false, $toB['body']['rows'][0]['dup'], 'A matching expense in another account must not be a duplicate.');
-    $toA = finance_ofx_preview($accountDb, $uid, $ofx, 'conta-a');
-    test_assert_same(true, $toA['body']['rows'][0]['dup'], 'A matching expense in the same account must be a duplicate.');
+    finance_save_set($accountDb, $uid, 'expense', [
+        ['id' => 'exp_a', 'label' => 'Mercado na A', 'value' => 54.90, 'date' => '2026-07-10', 'accountId' => 'conta-a', 'fitid' => 'OFX001'],
+        ['id' => 'exp_b', 'label' => 'Mercado na B', 'value' => 54.90, 'date' => '2026-07-10', 'accountId' => 'conta-b', 'fitid' => 'OFX001'],
+    ]);
+    finance_save_set($accountDb, $uid, 'income_var', [
+        ['id' => 'inc_a', 'label' => 'Pagamento na A', 'valor' => 1200.00, 'date' => '2026-07-11', 'accountId' => 'conta-a', 'fitid' => 'OFX002'],
+        ['id' => 'inc_b', 'label' => 'Pagamento na B', 'valor' => 1200.00, 'date' => '2026-07-11', 'accountId' => 'conta-b', 'fitid' => 'OFX002'],
+    ]);
+    $toBAfterImport = finance_ofx_preview($accountDb, $uid, $ofx, 'conta-b');
+    test_assert_same(true, $toBAfterImport['body']['rows'][0]['already_imported'], 'The same FITID must be independently importable once for another account.');
 
     // Conta inexistente ou de outro usuario: 404 sem revelar dados.
     $foreign = finance_ofx_preview($accountDb, $uid + 1, $ofx, 'conta-a');

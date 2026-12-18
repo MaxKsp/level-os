@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../app/Shared/ApiMethod.php';
+api_require_method(['GET', 'POST']);
 
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../plan.php';
@@ -47,6 +49,8 @@ try {
     echo json_encode(['ok'=>true, 'result'=>$result], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 } catch (NutritionManualConflictException $e) {
     http_response_code(409); echo json_encode(['error'=>'nutrition_version_conflict', 'message'=>$e->getMessage()], JSON_UNESCAPED_UNICODE);
+} catch (DataKvLimitExceeded) {
+    http_response_code(413); echo json_encode(['error'=>'data_too_large']);
 } catch (InvalidArgumentException $e) {
     http_response_code(422); echo json_encode(['error'=>'invalid_nutrition_action', 'message'=>$e->getMessage()], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {

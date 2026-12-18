@@ -41,6 +41,7 @@ export interface ExpenseLineV4 {
   accountId: string | null
   parcelas: number | null
   createdAt: number | null
+  fitid?: string | null
 }
 
 /** Chave pública `income_lines` (relacional). */
@@ -64,10 +65,11 @@ export interface IfoodEntry {
   date: string | null
   valor: number
   km: number | null
-  /** Metadados opcionais usados pelo preview/localStorage; o backend legado ignora extras. */
+  /** Metadados opcionais do preview e da importação OFX. */
   label?: string | null
   accountId?: string | null
   source?: "manual" | "ofx" | string
+  fitid?: string | null
 }
 
 /** Chave auxiliar `vaults` (kv). Shape de alto nível. */

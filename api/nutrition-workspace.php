@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../app/Shared/ApiMethod.php';
+api_require_method(['GET', 'POST']);
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../plan.php';
 require_once __DIR__ . '/../app/Modules/Nutrition/NutritionWorkspaceService.php';
@@ -30,6 +32,7 @@ try {
 } catch (NutritionWorkspaceConflict $e) {
     http_response_code(409); echo json_encode(['error'=>'workspace_conflict','message'=>$e->getMessage()], JSON_UNESCAPED_UNICODE);
 }
+catch (DataKvLimitExceeded) { http_response_code(413); echo json_encode(['error'=>'data_too_large']); }
 catch (InvalidArgumentException $exception) {
     http_response_code(422);
     echo json_encode(['error'=>'invalid_data','message'=>$exception->getMessage()], JSON_UNESCAPED_UNICODE);

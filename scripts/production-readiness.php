@@ -50,6 +50,13 @@ readiness_check(
         && readiness_contains($root . '/schema.sql', 'CREATE TABLE IF NOT EXISTS marketing_events_daily'),
     'conversion telemetry migration and schema.sql must stay aligned'
 );
+readiness_check(
+    $checks,
+    'email delivery outbox migration',
+    is_file($root . '/migrations/2026-12-16-email-delivery-outbox.sql')
+        && readiness_contains($root . '/schema.sql', 'CREATE TABLE IF NOT EXISTS email_delivery_outbox'),
+    'the durable email outbox migration must exist and match schema.sql'
+);
 foreach (['assistant_quality_daily', 'web_vitals_daily', 'marketing_events_daily'] as $table) {
     readiness_check(
         $checks,
@@ -59,6 +66,13 @@ foreach (['assistant_quality_daily', 'web_vitals_daily', 'marketing_events_daily
         'every operational table must be audited and explicitly classified for backup'
     );
 }
+readiness_check(
+    $checks,
+    'email outbox schema and backup contracts',
+    readiness_contains($root . '/config/schema-contract.php', "'email_delivery_outbox' => [")
+        && readiness_contains($root . '/config/backup-contract.php', "'email_delivery_outbox' => ['kind' => 'ephemeral']"),
+    'the encrypted pending tokens must be schema-audited and excluded from portable backups'
+);
 readiness_check(
     $checks,
     'production health endpoint',

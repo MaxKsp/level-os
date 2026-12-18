@@ -73,7 +73,7 @@ function finance_account_from_row(array $row): array {
 function finance_transaction_from_row(array $row, string $set): array {
     $value = fin_row_money($row, 'value_cents', 'value');
     if ($set === 'expense') {
-        return [
+        $expense = [
             'id' => $row['client_id'], 'label' => $row['label'], 'value' => $value,
             'date' => $row['tx_date'], 'time' => fin_trim_time($row['tx_time']),
             'recorrencia' => $row['recurrence'], 'categoria' => $row['category'],
@@ -81,6 +81,8 @@ function finance_transaction_from_row(array $row, string $set): array {
             'parcelas' => isset($row['parcelas']) && $row['parcelas'] !== null ? (int)$row['parcelas'] : null,
             'createdAt' => $row['created_at'] !== null ? (int)$row['created_at'] : null,
         ];
+        if (($row['fitid'] ?? null) !== null) $expense['fitid'] = $row['fitid'];
+        return $expense;
     }
     if ($set === 'income') {
         $salaryDetails = null;
@@ -96,17 +98,19 @@ function finance_transaction_from_row(array $row, string $set): array {
             'createdAt' => $row['created_at'] !== null ? (int)$row['created_at'] : null,
         ];
         if ($salaryDetails !== null) $income['salaryDetails'] = $salaryDetails;
+        if (($row['fitid'] ?? null) !== null) $income['fitid'] = $row['fitid'];
         return $income;
     }
     $variable = [
         'date' => $row['tx_date'], 'valor' => $value,
         'km' => $row['km'] !== null ? (int)$row['km'] : null,
     ];
-    if (($row['label'] ?? null) !== null || ($row['account_id'] ?? null) !== null) {
+    if (($row['label'] ?? null) !== null || ($row['account_id'] ?? null) !== null || ($row['fitid'] ?? null) !== null) {
         $variable['id'] = $row['client_id'];
         $variable['label'] = $row['label'];
         $variable['accountId'] = $row['account_id'];
     }
+    if (($row['fitid'] ?? null) !== null) $variable['fitid'] = $row['fitid'];
     return $variable;
 }
 

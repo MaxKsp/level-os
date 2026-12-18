@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/Data/DataKvLimits.php';
+
 /**
  * Persistencia das chaves financeiras auxiliares ainda em kv_store
  * (Fase 9, recorte 1). Extraido de api/data.php sem migrar essas chaves
@@ -53,7 +55,10 @@ function finance_bank_favorites_normalize($value): ?array {
 
 /** Substitui o valor de uma chave financeira auxiliar (mesmo UPSERT do caminho generico). */
 function finance_auxiliary_kv_save(PDO $db, int $uid, string $key, $value): void {
-    $stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
-    $stmt->execute([$uid, $key, json_encode($value)]);
+    $encoded = (string)json_encode($value);
+    data_kv_guarded_write($db, $uid, $key, $encoded, static function () use ($db, $uid, $key, $encoded): void {
+        $stmt = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
+        $stmt->execute([$uid, $key, $encoded]);
+    });
 }

@@ -22,6 +22,11 @@ describe("parseOfxClient", () => {
     expect(rows[1].duplicate).toBe(true)
   })
 
+  it("reconhece um FITID persistido mesmo com data e valor diferentes", () => {
+    const [row] = parseOfxClient(sample, [{ date: "2026-07-01", value: 1, fitid: "A1" }])
+    expect(row).toMatchObject({ alreadyImported: true, fitidDuplicate: true, duplicate: true })
+  })
+
   it("mantém identificadores de seleção únicos mesmo com FITID repetido", () => {
     const repeated = `<OFX><STMTTRN><DTPOSTED>20260715<TRNAMT>-20<FITID>A1</STMTTRN><STMTTRN><DTPOSTED>20260715<TRNAMT>-30<FITID>A1</STMTTRN></OFX>`
     const rows = parseOfxClient(repeated)
@@ -30,6 +35,7 @@ describe("parseOfxClient", () => {
     expect(rows[0].id).not.toBe(rows[1].id)
     expect(rows[0].duplicate).toBe(false)
     expect(rows[1].duplicate).toBe(true)
+    expect(rows[1].fitidDuplicate).toBe(true)
   })
 
   it("descarta datas impossíveis, evitando lançamentos em dias inexistentes", () => {

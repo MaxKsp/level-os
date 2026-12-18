@@ -28,6 +28,13 @@ function finance_ofx_preview(PDO $db, int $uid, string $content, ?string $accoun
         }
     }
 
+    $importedFitids = [];
+    if ($accountId !== null) {
+        $stmt = $db->prepare('SELECT fitid FROM transactions WHERE user_id = ? AND account_id = ? AND fitid IS NOT NULL');
+        $stmt->execute([$uid, $accountId]);
+        $importedFitids = array_fill_keys(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+    }
+
     $rows = [];
     $seenFitid = [];
     foreach ($parsed['rows'] as $row) {
@@ -35,7 +42,10 @@ function finance_ofx_preview(PDO $db, int $uid, string $content, ?string $accoun
         $fitid = $row['fitid'] ?? null;
         $repeatedFitid = is_string($fitid) && $fitid !== '' && isset($seenFitid[$fitid]);
         if (is_string($fitid) && $fitid !== '') $seenFitid[$fitid] = true;
-        $row['dup'] = isset($existing[$key]) || $repeatedFitid;
+        $alreadyImported = is_string($fitid) && $fitid !== '' && isset($importedFitids[$fitid]);
+        $row['already_imported'] = $alreadyImported;
+        $row['fitid_duplicate'] = $alreadyImported || $repeatedFitid;
+        $row['dup'] = isset($existing[$key]) || $row['fitid_duplicate'];
         $rows[] = $row;
     }
     return ['status' => 200, 'body' => ['ok' => true, 'rows' => $rows, 'skipped' => $parsed['skipped']]];

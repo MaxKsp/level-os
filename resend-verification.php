@@ -44,25 +44,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($userId !== false) {
                     $token = bin2hex(random_bytes(32));
                     $tokenHash = hash('sha256', $token);
+                    $outbox = null;
                     try {
                         $db->beginTransaction();
+                        $verifyExpiresAt = time() + 172800;
                         $update = $db->prepare('UPDATE users SET email_verify_token = ?
                             WHERE id = ? AND email_verified_at IS NULL');
                         $update->execute([$tokenHash, $userId]);
                         $expiry = $db->prepare('INSERT INTO kv_store (user_id, data_key, data_value) VALUES (?, ?, ?)
                             ON DUPLICATE KEY UPDATE data_value = VALUES(data_value)');
-                        $expiry->execute([$userId, '_email_verify_expires_at', json_encode(time() + 172800)]);
+                        $expiry->execute([$userId, '_email_verify_expires_at', json_encode($verifyExpiresAt)]);
+                        $outbox = email_outbox($db);
+                        $outbox->enqueue((int)$userId, 'verification', $email, $token, $verifyExpiresAt);
                         $db->commit();
 
-                        $baseUrl = trusted_app_base_url();
-                        if ($baseUrl !== null) {
-                            $verifyUrl = $baseUrl . '/verify-email.php?token=' . rawurlencode($token);
-                            $delivered = send_transactional_email(
-                                $email,
-                                email_template_verification($verifyUrl),
-                                email_idempotency_key('email-verification-resend', $userId . ':' . hash('sha256', $token)),
-                            );
-                            if (!$delivered) {
+                        if ($outbox instanceof EmailOutbox) {
+                            $delivery = $outbox->deliverPending(1, (int)$userId, 'verification');
+                            if ($delivery['sent'] !== 1) {
                                 error_log('Verification e-mail resend failed for user ' . $userId . '.');
                             }
                         }

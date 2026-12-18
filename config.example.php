@@ -43,6 +43,11 @@ define('GOOGLE_CLIENT_SECRET', '');
 //   php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
 // TOTP usa LEVELOS_TOTP_KEY (32 bytes em base64). Se ausente, uma chave
 // exclusiva é derivada por HKDF de LEVELOS_GOOGLE_TOKEN_KEY.
+// Para pendências de e-mail, configure LEVELOS_EMAIL_OUTBOX_KEY (32 bytes em
+// base64). Se ausente, a chave é derivada por HKDF de LEVELOS_TOTP_KEY ou
+// LEVELOS_GOOGLE_TOKEN_KEY. Gere com:
+//   php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
+// Nunca use nem grave o token de e-mail em claro.
 
 // Sentry — monitoramento de erros (opcional, gratuito em sentry.io).
 // Crie um projeto PHP em sentry.io, copie o DSN e cole aqui.

@@ -138,6 +138,31 @@ return [
         ],
     ],
 
+    'email_delivery_outbox' => [
+        'columns' => [
+            'id' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => false],
+            'user_id' => ['type' => 'int', 'unsigned' => true, 'nullable' => false],
+            'event_type' => ['type' => 'varchar', 'length' => 32, 'nullable' => false],
+            'recipient_email' => ['type' => 'varchar', 'length' => 254, 'nullable' => false],
+            'token_hash' => ['type' => 'char', 'length' => 64, 'nullable' => false],
+            'token_ciphertext' => ['type' => 'varchar', 'length' => 512, 'nullable' => false],
+            'expires_at' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => false],
+            'status' => ['type' => 'varchar', 'length' => 16, 'nullable' => false],
+            'claim_token' => ['type' => 'char', 'length' => 64, 'nullable' => true],
+            'claim_expires_at' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => true],
+            'created_at' => ['type' => 'timestamp', 'nullable' => false],
+        ],
+        'primary_key' => ['id'],
+        'indexes' => [
+            ['name' => 'uq_email_delivery_user_event', 'columns' => ['user_id', 'event_type'], 'unique' => true],
+            ['name' => 'idx_email_delivery_expiry', 'columns' => ['expires_at'], 'unique' => false],
+            ['name' => 'idx_email_delivery_claim', 'columns' => ['status', 'claim_expires_at', 'id'], 'unique' => false],
+        ],
+        'foreign_keys' => [
+            ['column' => 'user_id', 'ref_table' => 'users', 'ref_column' => 'id', 'on_delete' => 'CASCADE'],
+        ],
+    ],
+
     'mobile_sessions' => [
         'columns' => [
             'id' => ['type' => 'bigint', 'unsigned' => true, 'nullable' => false],
@@ -233,6 +258,7 @@ return [
             'end_date' => ['type' => 'date', 'nullable' => true],
             'salary_details' => ['type' => 'longtext', 'nullable' => true],
             'account_id' => ['type' => 'varchar', 'length' => 32, 'nullable' => true],
+            'fitid' => ['type' => 'varchar', 'length' => 255, 'nullable' => true],
             'km' => ['type' => 'int', 'nullable' => true],
             'payday' => ['type' => 'tinyint', 'unsigned' => true, 'nullable' => true],
             'parcelas' => ['type' => 'int', 'nullable' => true],
@@ -245,6 +271,7 @@ return [
             ['name' => 'idx_user_kind', 'columns' => ['user_id', 'kind'], 'unique' => false],
             ['name' => 'idx_user_date', 'columns' => ['user_id', 'tx_date'], 'unique' => false],
             ['name' => 'idx_transactions_expense_category_date', 'columns' => ['user_id', 'kind', 'category', 'tx_date'], 'unique' => false],
+            ['name' => 'uq_transactions_user_account_fitid', 'columns' => ['user_id', 'account_id', 'fitid'], 'unique' => true],
         ],
         'foreign_keys' => [
             ['column' => 'user_id', 'ref_table' => 'users', 'ref_column' => 'id', 'on_delete' => 'CASCADE'],

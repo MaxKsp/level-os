@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/NutritionPlanService.php';
+require_once dirname(__DIR__) . '/Data/DataKvLimits.php';
 final class NutritionWorkspaceConflict extends RuntimeException {}
 final class NutritionWorkspaceService {
     private const KEY = 'nutrition_workspace_v1';
@@ -75,6 +76,7 @@ final class NutritionWorkspaceService {
         $own = !$this->db->inTransaction();
         if ($own) $this->db->beginTransaction();
         try {
+            data_kv_lock_user($this->db, $uid);
             $insert = $driver === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
             $this->db->prepare($insert . ' INTO kv_store (user_id,data_key,data_value) VALUES (?,?,?)')
                 ->execute([$uid,self::KEY,json_encode(self::empty(), JSON_THROW_ON_ERROR)]);
@@ -179,6 +181,7 @@ final class NutritionWorkspaceService {
             $next['revision'] = $revision + 1;
             $json = json_encode($next, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
             if (strlen($json) > 180000) throw new InvalidArgumentException('Limite do diário atingido.');
+            if (data_kv_write_status($this->db, $uid, self::KEY, $json) === 413) throw new DataKvLimitExceeded('User data key or payload limit exceeded.');
             $this->db->prepare('UPDATE kv_store SET data_value = ? WHERE user_id = ? AND data_key = ?')->execute([$json,$uid,self::KEY]);
             if ($own) $this->db->commit();
             return $next;

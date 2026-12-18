@@ -13,6 +13,8 @@ on:
 jobs:
   quality-gate:
     uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ inputs.ref || github.sha }}
 
   deploy:
     needs: quality-gate

@@ -743,6 +743,8 @@ function issue_password_reset_if_account_exists(string $email): void {
     $token = bin2hex(random_bytes(PASSWORD_RESET_TOKEN_BYTES));
     $tokenHash = password_reset_token_hash($token);
     $userId = (int)$user['id'];
+    $expiresAt = 0;
+    $outbox = null;
 
     try {
         $db->beginTransaction();
@@ -750,6 +752,14 @@ function issue_password_reset_if_account_exists(string $email): void {
         $insert = $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
             VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ' . PASSWORD_RESET_TTL_MINUTES . ' MINUTE))');
         $insert->execute([$userId, $tokenHash]);
+        $expiry = $db->prepare('SELECT expires_at FROM password_reset_tokens WHERE user_id = ? LIMIT 1');
+        $expiry->execute([$userId]);
+        $expiresAt = strtotime((string)$expiry->fetchColumn() . ' UTC');
+        if (!is_int($expiresAt) || $expiresAt <= time()) {
+            throw new RuntimeException('Password reset expiry could not be read.');
+        }
+        $outbox = email_outbox($db);
+        $outbox->enqueue($userId, 'password_reset', (string)$user['email'], $token, $expiresAt);
         audit_record($db, $userId, 'auth.password_reset.requested', 'success');
         $db->commit();
     } catch (Throwable $e) {
@@ -757,12 +767,7 @@ function issue_password_reset_if_account_exists(string $email): void {
         throw $e;
     }
 
-    $resetUrl = $baseUrl . '/reset-password.php?token=' . rawurlencode($token);
-    send_transactional_email(
-        (string)$user['email'],
-        email_template_password_reset($resetUrl, PASSWORD_RESET_TTL_MINUTES),
-        email_idempotency_key('password-reset', $userId . ':' . $tokenHash),
-    );
+    $outbox->deliverPending(1, $userId, 'password_reset');
 }
 
 function password_reset_token_is_active(string $token): bool {
@@ -802,6 +807,8 @@ function consume_password_reset_token(string $token, string $newPassword): bool 
             WHERE id = ?')->execute([$passwordHash, (int)$row['user_id']]);
         $db->prepare('UPDATE password_reset_tokens SET used_at = UTC_TIMESTAMP()
             WHERE user_id = ? AND used_at IS NULL')->execute([(int)$row['user_id']]);
+        $db->prepare('DELETE FROM email_delivery_outbox WHERE user_id = ? AND event_type = ?')
+            ->execute([(int)$row['user_id'], 'password_reset']);
         audit_record($db, (int)$row['user_id'], 'auth.password_reset.completed', 'success');
         $db->commit();
         $notificationEmail = is_string($row['email']) ? $row['email'] : null;

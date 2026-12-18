@@ -79,6 +79,25 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Reenvio duravel de links apos falha do provedor (ver migration 2026-12-16).
+CREATE TABLE IF NOT EXISTS email_delivery_outbox (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  event_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  recipient_email VARCHAR(254) NOT NULL,
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  token_ciphertext VARCHAR(512) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  expires_at BIGINT UNSIGNED NOT NULL,
+  status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'pending',
+  claim_token CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  claim_expires_at BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE INDEX uq_email_delivery_user_event (user_id, event_type),
+  INDEX idx_email_delivery_expiry (expires_at),
+  INDEX idx_email_delivery_claim (status, claim_expires_at, id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Rate limiting geral por endpoint (ver migrations/2026-07-06-rate-limit.sql)
 CREATE TABLE IF NOT EXISTS rate_hits (
   bucket VARCHAR(48) NOT NULL,
@@ -138,6 +157,33 @@ CREATE TABLE IF NOT EXISTS audit_events (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Subscriptions Web Push (VAPID); ver migrations/2026-12-17-web-push-subscriptions.sql.
+CREATE TABLE IF NOT EXISTS web_push_subscriptions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  endpoint TEXT NOT NULL,
+  endpoint_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  p256dh VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  auth VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE INDEX uq_web_push_user_endpoint (user_id, endpoint_hash),
+  INDEX idx_web_push_user_enabled (user_id, enabled),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  migration VARCHAR(191) NOT NULL PRIMARY KEY,
+  checksum CHAR(64) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  started_at DATETIME NOT NULL,
+  applied_at DATETIME NULL,
+  execution_ms INT UNSIGNED NULL,
+  error_class VARCHAR(64) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Assinatura (ver migrations/2026-07-06-subscriptions.sql)
 CREATE TABLE IF NOT EXISTS subscriptions (
   user_id INT UNSIGNED NOT NULL PRIMARY KEY,
@@ -182,10 +228,12 @@ CREATE TABLE IF NOT EXISTS transactions (
   end_date DATE NULL,
   salary_details LONGTEXT NULL,
   account_id VARCHAR(32) NULL,
+  fitid VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
   km INT NULL,
   payday TINYINT UNSIGNED NULL,
   parcelas INT NULL,
   created_at BIGINT NULL,
+  UNIQUE INDEX uq_transactions_user_account_fitid (user_id, account_id, fitid),
   INDEX idx_user_kind (user_id, kind),
   INDEX idx_user_date (user_id, tx_date),
   INDEX idx_transactions_expense_category_date (user_id, kind, category, tx_date),

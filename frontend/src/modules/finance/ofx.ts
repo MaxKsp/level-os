@@ -6,12 +6,15 @@ export interface OfxPreviewRow {
   desc: string
   fitid: string | null
   duplicate: boolean
+  alreadyImported: boolean
+  fitidDuplicate: boolean
 }
 
 export interface ExistingTransaction {
   date: string | null
   value: number
   kind?: "entrada" | "saida"
+  fitid?: string | null
 }
 
 const normalize = (value: string) => value.replace(/\r/g, "")
@@ -54,6 +57,7 @@ export function parseOfxClient(content: string, existing: ExistingTransaction[] 
     const fitid = field(block, "FITID") || null
     const repeatedFitid = fitid !== null && seenFitid.has(fitid)
     if (fitid !== null) seenFitid.add(fitid)
+    const alreadyImported = fitid !== null && existing.some((item) => item.fitid === fitid)
     const desc = field(block, "NAME") || field(block, "MEMO") || field(block, "TRNTYPE") || "Lançamento OFX"
     const matchKey = `${date}|${amount.toFixed(2)}`
     return [{
@@ -63,7 +67,9 @@ export function parseOfxClient(content: string, existing: ExistingTransaction[] 
       kind: value > 0 ? "entrada" as const : "saida" as const,
       desc: desc.replace(/\s+/g, " ").trim(),
       fitid,
-      duplicate: repeatedFitid || known.has(`${value > 0 ? "entrada" : "saida"}|${matchKey}`) || known.has(`any|${matchKey}`),
+      alreadyImported,
+      fitidDuplicate: alreadyImported || repeatedFitid,
+      duplicate: alreadyImported || repeatedFitid || known.has(`${value > 0 ? "entrada" : "saida"}|${matchKey}`) || known.has(`any|${matchKey}`),
     }]
   })
 }

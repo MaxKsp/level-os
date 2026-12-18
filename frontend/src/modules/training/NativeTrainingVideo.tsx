@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { CircleAlert, Pause, Play, RotateCcw, SkipBack, SkipForward, Video } from "lucide-react"
+import { CircleAlert, ExternalLink, Pause, Play, RotateCcw, SkipBack, SkipForward, Video } from "lucide-react"
 import { Modal } from "../../components/ui/Modal"
 import type { LibraryExercise } from "./exerciseCatalog"
+import { findExerciseVideo } from "./exerciseVideos"
 
 type Props = {
   exercise: LibraryExercise
@@ -30,6 +31,7 @@ export function NativeTrainingVideo({ exercise, compact = false, autoPlay = fals
   const [failed, setFailed] = useState(false)
   const youtubeId = exercise.video?.provider === "youtube" ? exercise.video.youtubeId ?? "" : ""
   const directVideo = youtubeId ? "" : exercise.video?.url ?? ""
+  const tutorialSearch = !youtubeId && !directVideo ? findExerciseVideo(exercise.name) : undefined
 
   useEffect(() => {
     setStep(0); setPlaying(autoPlay); setFailed(false)
@@ -102,6 +104,10 @@ export function NativeTrainingVideo({ exercise, compact = false, autoPlay = fals
             O vídeo pode estar no idioma original. O passo a passo e as orientações ao lado estão em PT-BR.
           </p>
         : null}
+      {tutorialSearch ? <a href={tutorialSearch} target="_blank" rel="noopener noreferrer"
+        className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-outline-variant px-3 text-xs font-semibold text-primary hover:bg-surface-container-high">
+        Buscar tutorial no YouTube <ExternalLink className="size-3.5" />
+      </a> : null}
       {exercise.formCues?.length ? <div className="mt-4 border-t border-outline-variant pt-3">
         <p className="text-[10px] font-bold uppercase tracking-[.15em] text-primary">Pontos importantes</p>
         <ul className="mt-2 space-y-2">{exercise.formCues.slice(0, 5).map((cue) =>

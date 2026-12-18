@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../app/Shared/ApiMethod.php';
+api_require_method(['POST']);
 
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../finance.php';
@@ -7,6 +9,7 @@ require_once __DIR__ . '/../plan.php';
 require_once __DIR__ . '/../app/Core/Audit.php';
 require_once __DIR__ . '/../app/Core/BackupCrypto.php';
 require_once __DIR__ . '/../app/Core/Clock.php';
+require_once __DIR__ . '/../app/Modules/Data/DataKvLimits.php';
 
 header('Content-Type: application/json; charset=utf-8');
 $uid = require_login();
@@ -81,6 +84,8 @@ foreach (FINANCE_SETS as $key => $_set) {
         exit;
     }
 }
+$encodedValues = [];
+$publicKvValues = [];
 foreach ($data as $key => $value) {
     if (!is_string($key) || $key === '' || strlen($key) > 255 || str_starts_with($key, '_')) {
         http_response_code(400);
@@ -93,12 +98,21 @@ foreach ($data as $key => $value) {
         echo json_encode(['error' => 'backup_item_too_large']);
         exit;
     }
+    $encodedValues[$key] = $encoded;
+    if (!isset(FINANCE_SETS[$key])) $publicKvValues[] = $encoded;
+}
+
+if (data_kv_payload_status($publicKvValues) === 413) {
+    http_response_code(413);
+    echo json_encode(['error' => 'backup_data_too_large']);
+    exit;
 }
 
 $db = get_db();
 $requestId = audit_request_id();
 $db->beginTransaction();
 try {
+    data_kv_lock_user($db, $uid);
     // Restore substitui o escopo público deste usuário; chaves internas são preservadas.
     $deleteKv = $db->prepare("DELETE FROM kv_store WHERE user_id = ? AND data_key NOT LIKE '\\_%'");
     $deleteKv->execute([$uid]);
@@ -109,7 +123,7 @@ try {
             finance_save_set($db, $uid, FINANCE_SETS[$key], $value);
             continue;
         }
-        $saveKv->execute([$uid, $key, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)]);
+        $saveKv->execute([$uid, $key, $encodedValues[$key]]);
     }
     $saveKv->execute([$uid, '_finance_migrated', json_encode(level_clock_now()->format(DATE_ATOM))]);
     audit_record($db, $uid, 'backup.restore', 'success', ['format_version' => 2, 'keys' => count($data)], $requestId);
